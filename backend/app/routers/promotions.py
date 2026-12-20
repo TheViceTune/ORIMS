@@ -1,0 +1,48 @@
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from ..db import get_conn, one, page, audit
+from ..security import current_user, allow
+
+router = APIRouter(prefix="/promotions", tags=["promotions"])
+MGR = allow("manager")
+
+@router.get("")
+def list_promos(active: int | None = None, q: str | None = None, limit: int = Query(25, le=200), offset: int = 0,
+                conn=Depends(get_conn), _=Depends(current_user)):
+    w, p = ["1=1"], {}
+    if active: w.append("CURDATE() BETWEEN start_date AND end_date")
+    if q: w.append("promo_name LIKE :q"); p["q"] = f"%{q}%"
+    return page(conn, "*, (CURDATE() BETWEEN start_date AND end_date) AS is_active_now",
+                "promotions WHERE " + " AND ".join(w), p, "promo_id DESC", limit, offset)
+
+class PromoIn(BaseModel):
+    promo_name: str
+    promo_type: Literal["percentage", "fixed"]
+    discount_value: Decimal = Field(gt=0)
+    start_date: date
+    end_date: date
+    applicable_category: str | None = None
+
+@router.post("", status_code=201)
+def create(b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
+    if b.end_date < b.start_date: raise HTTPException(422, "end_date must be on or after start_date")
+    if b.promo_type == "percentage" and b.discount_value > 100: raise HTTPException(422, "percentage must be 100 or less")
+    r = conn.execute(text("""INSERT INTO promotions(promo_name,promo_type,discount_value,start_date,end_date,applicable_category)
+        VALUES(:promo_name,:promo_type,:discount_value,:start_date,:end_date,:applicable_category)"""), b.model_dump())
+    audit(conn, user, "CREATE_PROMO", "promotions", r.lastrowid, new=b.model_dump(mode="json"))
+    return {"promo_id": r.lastrowid}
+
+@router.put("/{pid}")
+def update(pid: int, b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
+    old = one(conn, "SELECT * FROM promotions WHERE promo_id=:i", i=pid)
+    if not old: raise HTTPException(404, "Promotion not found")
+    if b.end_date < b.start_date: raise HTTPException(422, "end_date must be on or after start_date")
+    conn.execute(text("""UPDATE promotions SET promo_name=:promo_name, promo_type=:promo_type, discount_value=:discount_value,
+        start_date=:start_date, end_date=:end_date, applicable_category=:applicable_category WHERE promo_id=:_id"""),
+        {**b.model_dump(), "_id": pid})
+    audit(conn, user, "UPDATE_PROMO", "promotions", pid, old=old, new=b.model_dump(mode="json"))
+    return {"ok": True}

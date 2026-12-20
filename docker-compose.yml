@@ -1,0 +1,49 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root_pw
+      MYSQL_DATABASE: orims
+      MYSQL_USER: orims
+      MYSQL_PASSWORD: orims_pw
+    command: --log-bin-trust-function-creators=1   # lets the orims user create triggers/procedures
+    ports: ["3307:3306"]          # host 3307 -> avoids clashing with a local MySQL
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./db/init:/docker-entrypoint-initdb.d   # *.sql run once, alphabetical, on first start
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot_pw"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 40s
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: mysql+pymysql://orims:orims_pw@db:3306/orims
+      JWT_SECRET: change-me-in-real-life
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["8000:8000"]
+    volumes:
+      - ./backend/app:/app/app          # live reload while you code
+      - ./backend/tests:/app/tests
+      - ./scripts:/scripts
+      - ./data:/data                    # put your 14 CSVs here
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Optional extras (start with: docker compose --profile extras up -d)
+  redis:
+    image: redis:7
+    profiles: ["extras"]
+    ports: ["6379:6379"]
+  minio:
+    image: minio/minio
+    profiles: ["extras"]
+    command: server /data --console-address ":9001"
+    environment: { MINIO_ROOT_USER: minio, MINIO_ROOT_PASSWORD: minio12345 }
+    ports: ["9000:9000", "9001:9001"]
+
+volumes:
+  dbdata:
