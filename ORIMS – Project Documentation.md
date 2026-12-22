@@ -55,7 +55,7 @@ The database and API run in Docker. The frontend runs locally with Node (`npm ru
 | --- | --- | --- | --- |
 | `geography` | ZIP code, city, region, district | `zip` | Reference data |
 | `products` | Catalogue | `product_id` (auto) | Check: cost below price. Size limited to S/M/L/XL. Adds `sku` (unique), `is_active`, `version` |
-| `customers` | Customers | `customer_id` (auto) | Adds name, phone, email, `is_active` |
+| `customers` | Customers | `customer_id` (auto) | Adds name, phone, email, `is_active`, `version` |
 | `promotions` | Discount rules | `promo_id` (text, `PROMO-0001`) | Type percentage or fixed; date range; optional category |
 | `orders` | Order header | `order_id` (auto) | Status: created, paid, shipped, delivered, cancelled, returned. Adds `employee_id` |
 | `order_items` | Order lines | `order_item_id` | Price after discount, discount amount, optional promo |
@@ -69,7 +69,7 @@ The database and API run in Docker. The frontend runs locally with Node (`npm ru
 | `product_stock` | Current stock per product | `product_id` | `on_hand`, `reserved`, reorder point and quantity. Checks: both non-negative, reserved not above on-hand |
 | `inventory_movements` | Append-only stock ledger | `movement_id` | Types: receipt, reserve, release, sale, return, adjustment |
 | `inventory_snapshots` | Monthly stock dataset | (`snapshot_date`, `product_id`) | Used by monthly inventory report |
-| `purchase_orders` | PO header | `po_id` (auto) | Status: draft, ordered, partially\_received, received, cancelled |
+| `purchase_orders` | PO header | `po_id` (auto) | Status: draft, ordered, partially_received, received, cancelled |
 | `purchase_order_items` | PO lines | (`po_id`, `product_id`) | Ordered and received quantities, unit cost |
 | `categories` | Managed category list | `category_id` | Name is unique |
 | `order_status_history` | Every status change of an order | `history_id` | Who and when |
@@ -107,11 +107,11 @@ Interactive documentation is served at `http://localhost:8000/docs`. List endpoi
 | Authentication (`auth`) | `POST /auth/login`, `GET /auth/me`, `POST /auth/users` |
 | Users and audit (`admin`) | `GET/PATCH /users`, `GET /audit` |
 | Data explorer (`admin`) | `GET /data/tables`, `GET /data/{table}`, `GET /data/{table}/csv` |
-| Products | `GET /products`, `GET/PATCH /products/{id}`, `POST /products` |
+| Products | `GET /products`, `GET/PUT/PATCH /products/{id}`, `POST /products` |
 | Categories | `GET/POST /categories`, `PATCH/DELETE /categories/{id}` |
-| Customers | `GET/POST /customers`, `GET /customers/{id}`, `PATCH /customers/{id}/active`, `GET /geography` |
+| Customers | `GET/POST /customers`, `GET/PUT/PATCH /customers/{id}`, `PATCH /customers/{id}/active`, `GET /geography` |
 | Promotions | `GET/POST /promotions`, `PUT /promotions/{id}` |
-| Orders | `GET/POST /orders`, `GET /orders/{id}`, `PATCH /orders/{id}/status`, `POST /orders/{id}/payments`, `/shipments`, `/returns` |
+| Orders | `GET/POST /orders`, `GET/PUT/PATCH /orders/{id}`, `PATCH /orders/{id}/status`, `POST /orders/{id}/payments`, `/shipments`, `/returns` |
 | Payments, shipments, returns | `GET /payments`, `GET /shipments`, `POST /shipments/{order}/deliver`, `GET /returns`, `POST /returns/{id}/inspect`, `/reject` |
 | Suppliers | `/suppliers`, `/suppliers/{id}/contracts`, `/suppliers/{id}/products`, `/supplier-contracts/expiring`, `POST /imports/{kind}` |
 | Purchase orders | `GET/POST /purchase-orders`, `/place`, `/cancel`, `/receive`, `/receive-all` |
@@ -132,7 +132,7 @@ Four roles are in use. **Admin** can do everything. Rules are enforced in the AP
 | --- | --- |
 | View products, categories, customers, promotions, orders, stock levels, dashboard | any signed-in user |
 | Create and edit products, categories, promotions; manage suppliers, contracts, supplier-product mapping, CSV imports | manager |
-| Create customers, deactivate customers, create orders, record payments | sales, manager |
+| Create and edit customers, deactivate customers, create orders, record payments | sales, manager |
 | Change order status, ship, mark delivered | sales, warehouse, manager |
 | View payments | sales, manager |
 | View shipments | warehouse, sales, manager |
@@ -153,7 +153,7 @@ Goal: two people working at the same moment must never corrupt stock, double-pro
 | Row locks (`SELECT ... FOR UPDATE`) | Creating orders, status changes, payments, returns, stock adjustments, PO receipts | The second request waits, then sees the first one’s result. Two buyers cannot take the last unit |
 | `READ COMMITTED` isolation | All requests | After waiting for a lock, a request reads committed data, so the units already returned are counted correctly |
 | Consistent lock order | Order creation, shipping, cancelling and PO receipt lock products in ascending ID order | Prevents deadlocks between simultaneous requests |
-| Optimistic locking (`version` column) | Product and supplier edits | The form sends the version it loaded. If someone saved in between, the API answers 409 and the user must reload. Requests without a version are still accepted |
+| Optimistic locking (`version` column) | Product, supplier, and customer edits | The form sends the version it loaded. If someone saved in between, the API answers 409 and the user must reload. Requests without a version are still accepted |
 | Atomic counters (`id_sequences`) | New return and promotion IDs | No duplicate IDs under load |
 | Conditional status updates | PO place and cancel | Only moves from an allowed previous status |
 
@@ -205,6 +205,20 @@ Managers can browse any table or view, search, sort and export to CSV. Table nam
 
 `load_csv.py` first checks every CSV against the table definitions (types, required columns) and loads nothing if any problem is found. It then empties and reloads the tables that have a CSV, creates placeholder shipments if no shipment file exists, and runs the migration. Missing CSV files are skipped.
 
+
+### 6.14 Record maintenance
+
+Standard master records are created and maintained through dedicated API endpoints with validation, role-based access control, and concurrency protection.
+
+| Record | Creation | Update | Applicable rules | Allowed roles |
+| --- | --- | --- | --- | --- |
+| **Products** | `POST /products` | `PUT/PATCH /products/{id}` | Unique `sku`; size limited to `S`, `M`, `L`, `XL`; `cost` must be strictly below `price`; optimistic locking conflict check via `version` (HTTP 409 on mismatch, increments on save). | `manager` |
+| **Customers** | `POST /customers` | `PUT/PATCH /customers/{id}`, `PATCH /customers/{id}/active` | Requires name, phone, email; soft deactivation via `is_active`; optimistic locking conflict check via `version` (HTTP 409 on mismatch, increments on save). | `sales`, `manager` |
+| **Categories** | `POST /categories` | `PATCH/DELETE /categories/{id}` | Category `name` must be unique; deletion rejected if currently referenced by products or promotions. | `manager` |
+| **Promotions** | `POST /promotions` | `PUT /promotions/{id}` | Text ID formatted via atomic `id_sequences` (`PROMO-0001`); type percentage or fixed; date range valid (end date not before start date); optional category binding. | `manager` |
+
+*(Note: Supplier records are similarly maintained under `/suppliers` by `manager` using optimistic locking on `version`, while Orders follow the transactional status workflow).*
+
 ## 7. Frontend
 
 | Screen | Route | Visible to |
@@ -241,11 +255,12 @@ After changing a table, run `migrate_v2.py`. After pulling new code that adds co
 
 ## 9. Testing
 
-Run with `docker compose exec api pytest -q` (needs the dataset loaded and the admin account).
+Run with `docker compose exec api pytest -q` (needs the dataset loaded and the admin account). All 20 tests pass.
 
 - `test_api.py` (11 tests): authentication and roles, overselling is refused and rolled back, full order lifecycle with return, cancel releases stock, promotion applied on the server, partial and full PO receipt, price change audited by the trigger, supplier CSV import, data explorer safety.
 - `test_conflicts.py` (4 tests): stale product edit refused, stale supplier edit refused, two simultaneous edits (one wins), opposite-order PO receipts do not deadlock.
 - Concurrency test for simultaneous returns: it failed 8 of 8 times with the default isolation level and passes with `READ COMMITTED`. Keep it in the suite.
+- `test_crud.py` (4 tests): create and update flows, validation rules, and version conflict handling for the four maintained records (products, customers, categories, promotions).
 
 Tests create real records in the local database.
 
@@ -262,3 +277,5 @@ Passwords are hashed with bcrypt. All database queries use bound parameters, and
 - After an edit conflict the form keeps the old version, so the user must close and reopen it.
 - `staff` remains in the role list for backward compatibility but has no permissions beyond viewing.
 - Port 3307 (database) and the default passwords are for development only.
+- The Customers and Orders screens have no edit forms yet, so editing exists only in the API.
+
