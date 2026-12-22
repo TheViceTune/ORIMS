@@ -1,0 +1,165 @@
+diff --git a/backend/app/ids.py b/backend/app/ids.py
+new file mode 100644
+index 0000000..efce070
+--- /dev/null
++++ b/backend/app/ids.py
+@@ -0,0 +1,10 @@
++"""Generates prefixed text IDs (RET-000001, PROMO-0001) for tables whose primary key is VARCHAR.
++Uses a one-row-per-table counter, so two simultaneous requests can never receive the same ID."""
++from sqlalchemy import text
++
++def next_id(conn, name: str, prefix: str, width: int) -> str:
++    r = conn.execute(text("UPDATE id_sequences SET last_value = LAST_INSERT_ID(last_value + 1) WHERE name=:n"), {"n": name})
++    if r.rowcount != 1:
++        raise RuntimeError(f"id_sequences has no row for '{name}'; run scripts/migrate_v2.py")
++    n = conn.execute(text("SELECT LAST_INSERT_ID()")).scalar()
++    return f"{prefix}{n:0{width}d}"
+diff --git a/backend/app/routers/fulfilment.py b/backend/app/routers/fulfilment.py
+index f937e19..6061a4f 100644
+--- a/backend/app/routers/fulfilment.py
++++ b/backend/app/routers/fulfilment.py
+@@ -48,7 +48,7 @@ class Inspect(BaseModel):
+     disposition: Literal["restock", "damaged", "discard"]
+ 
+ @returns_router.post("/{rid}/inspect")
+-def inspect(rid: int, b: Inspect, conn=Depends(get_conn), user=Depends(allow("warehouse", "manager"))):
++def inspect(rid: str, b: Inspect, conn=Depends(get_conn), user=Depends(allow("warehouse", "manager"))):
+     r = one(conn, "SELECT * FROM returns WHERE return_id=:i FOR UPDATE", i=rid)
+     if not r: raise HTTPException(404, "Return not found")
+     if r["return_status"] != "requested": raise HTTPException(409, f"Return is already '{r['return_status']}'")
+@@ -70,7 +70,7 @@ def inspect(rid: int, b: Inspect, conn=Depends(get_conn), user=Depends(allow("wa
+     return {"return_id": rid, "return_status": "refunded", "disposition": b.disposition}
+ 
+ @returns_router.post("/{rid}/reject")
+-def reject(rid: int, conn=Depends(get_conn), user=Depends(allow("warehouse", "manager"))):
++def reject(rid: str, conn=Depends(get_conn), user=Depends(allow("warehouse", "manager"))):
+     r = one(conn, "SELECT return_status FROM returns WHERE return_id=:i FOR UPDATE", i=rid)
+     if not r: raise HTTPException(404, "Return not found")
+     if r["return_status"] != "requested": raise HTTPException(409, "Only requested returns can be rejected")
+diff --git a/backend/app/routers/orders.py b/backend/app/routers/orders.py
+index 230222e..2e53926 100644
+--- a/backend/app/routers/orders.py
++++ b/backend/app/routers/orders.py
+@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
+ from pydantic import BaseModel, Field
+ from sqlalchemy import text, bindparam
+ from ..db import get_conn, rows, one, page, scalar, audit
++from ..ids import next_id
+ from ..security import current_user, allow
+ 
+ router = APIRouter(prefix="/orders", tags=["orders"])
+@@ -18,7 +19,7 @@ TRANSITIONS = {"created": ["paid", "cancelled"], "paid": ["shipped", "cancelled"
+ class Line(BaseModel):
+     product_id: int
+     quantity: int = Field(gt=0)
+-    promo_id: int | None = None
++    promo_id: str | None = None
+ 
+ class OrderIn(BaseModel):
+     customer_id: int
+@@ -209,8 +210,9 @@ def register_return(order_id: int, b: ReturnIn, conn=Depends(get_conn), user=Dep
+     if b.quantity > line["quantity"] - already:
+         raise HTTPException(409, f"Only {line['quantity'] - already} unit(s) of this line can still be returned")
+     refund = b.refund_amount if b.refund_amount is not None else Decimal(str(line["unit_price"])) * b.quantity
+-    rid = conn.execute(text("""INSERT INTO returns(order_id,product_id,return_date,return_reason,return_quantity,refund_amount,return_status,employee_id)
+-        VALUES(:o,:p,CURDATE(),:r,:q,:a,'requested',:e)"""),
+-        {"o": order_id, "p": b.product_id, "r": b.reason, "q": b.quantity, "a": refund, "e": user["user_id"]}).lastrowid
++    rid = next_id(conn, "returns", "RET-", 6)
++    conn.execute(text("""INSERT INTO returns(return_id,order_id,product_id,return_date,return_reason,return_quantity,refund_amount,return_status,employee_id)
++        VALUES(:id,:o,:p,CURDATE(),:r,:q,:a,'requested',:e)"""),
++        {"id": rid, "o": order_id, "p": b.product_id, "r": b.reason, "q": b.quantity, "a": refund, "e": user["user_id"]})
+     audit(conn, user, "REGISTER_RETURN", "returns", rid, new=b.model_dump(mode="json"))
+     return {"return_id": rid, "return_status": "requested"}
+diff --git a/backend/app/routers/promotions.py b/backend/app/routers/promotions.py
+index 0ea5dca..4aface1 100644
+--- a/backend/app/routers/promotions.py
++++ b/backend/app/routers/promotions.py
+@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
+ from pydantic import BaseModel, Field
+ from sqlalchemy import text
+ from ..db import get_conn, one, page, audit
++from ..ids import next_id
+ from ..security import current_user, allow
+ 
+ router = APIRouter(prefix="/promotions", tags=["promotions"])
+@@ -31,13 +32,15 @@ class PromoIn(BaseModel):
+ def create(b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
+     if b.end_date < b.start_date: raise HTTPException(422, "end_date must be on or after start_date")
+     if b.promo_type == "percentage" and b.discount_value > 100: raise HTTPException(422, "percentage must be 100 or less")
+-    r = conn.execute(text("""INSERT INTO promotions(promo_name,promo_type,discount_value,start_date,end_date,applicable_category)
+-        VALUES(:promo_name,:promo_type,:discount_value,:start_date,:end_date,:applicable_category)"""), b.model_dump())
+-    audit(conn, user, "CREATE_PROMO", "promotions", r.lastrowid, new=b.model_dump(mode="json"))
+-    return {"promo_id": r.lastrowid}
++    pid = next_id(conn, "promotions", "PROMO-", 4)
++    conn.execute(text("""INSERT INTO promotions(promo_id,promo_name,promo_type,discount_value,start_date,end_date,applicable_category)
++        VALUES(:promo_id,:promo_name,:promo_type,:discount_value,:start_date,:end_date,:applicable_category)"""),
++        {**b.model_dump(), "promo_id": pid})
++    audit(conn, user, "CREATE_PROMO", "promotions", pid, new=b.model_dump(mode="json"))
++    return {"promo_id": pid}
+ 
+ @router.put("/{pid}")
+-def update(pid: int, b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
++def update(pid: str, b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
+     old = one(conn, "SELECT * FROM promotions WHERE promo_id=:i", i=pid)
+     if not old: raise HTTPException(404, "Promotion not found")
+     if b.end_date < b.start_date: raise HTTPException(422, "end_date must be on or after start_date")
+diff --git a/frontend/src/pages/Fulfilment.jsx b/frontend/src/pages/Fulfilment.jsx
+index 0bc7705..dcae767 100644
+--- a/frontend/src/pages/Fulfilment.jsx
++++ b/frontend/src/pages/Fulfilment.jsx
+@@ -55,10 +55,10 @@ export function Returns() {
+   const [reg, setReg] = useState(false);
+   const inspect = async (r, disposition) => {
+     const label = { restock: "RESTOCK (adds stock back)", damaged: "mark DAMAGED (no stock added)", discard: "DISCARD (no stock added)" }[disposition];
+-    if (!window.confirm(`Return #${r.return_id}: ${label} and refund ${money(r.refund_amount)}?`)) return;
+-    try { await post(`/returns/${r.return_id}/inspect`, { disposition }); ok(`Return #${r.return_id} inspected: ${disposition}`); list.reload(); } catch (e) { fail(e); }
++    if (!window.confirm(`Return ${r.return_id}: ${label} and refund ${money(r.refund_amount)}?`)) return;
++    try { await post(`/returns/${r.return_id}/inspect`, { disposition }); ok(`Return ${r.return_id} inspected: ${disposition}`); list.reload(); } catch (e) { fail(e); }
+   };
+-  const reject = async (r) => { try { await post(`/returns/${r.return_id}/reject`); ok(`Return #${r.return_id} rejected`); list.reload(); } catch (e) { fail(e); } };
++  const reject = async (r) => { try { await post(`/returns/${r.return_id}/reject`); ok(`Return ${r.return_id} rejected`); list.reload(); } catch (e) { fail(e); } };
+   const register = async (v) => { try { await post(`/orders/${v.order_id}/returns`, { product_id: v.product_id, quantity: v.quantity, reason: v.reason, refund_amount: v.refund_amount }); ok("Return registered"); setReg(false); list.reload(); } catch (e) { fail(e); } };
+   return (
+     <>
+diff --git a/frontend/src/pages/Orders.jsx b/frontend/src/pages/Orders.jsx
+index 75a8c13..81d4dab 100644
+--- a/frontend/src/pages/Orders.jsx
++++ b/frontend/src/pages/Orders.jsx
+@@ -24,7 +24,7 @@ export default function Orders() {
+     e.preventDefault();
+     try {
+       const r = await post("/orders", { customer_id: Number(cust.customer_id), payment_method: cust.payment_method, order_source: cust.order_source || null, device_type: cust.device_type || null,
+-        items: lines.filter((l) => l.product_id).map((l) => ({ product_id: Number(l.product_id), quantity: Number(l.quantity), promo_id: l.promo_id ? Number(l.promo_id) : null })) });
++        items: lines.filter((l) => l.product_id).map((l) => ({ product_id: Number(l.product_id), quantity: Number(l.quantity), promo_id: l.promo_id.trim() || null })) });
+       ok(`Order #${r.order_id} created, total ${money(r.total)} (prices and discounts calculated by the server). Stock reserved.`);
+       setOpen(false); setLines([{ product_id: "", quantity: 1, promo_id: "" }]); list.reload(); load(r.order_id);
+     } catch (x) { fail(x); }
+@@ -53,7 +53,7 @@ export default function Orders() {
+             <div className="row" key={i}>
+               <input type="number" placeholder="Product ID" value={l.product_id} onChange={(e) => setLine(i, "product_id", e.target.value)} />
+               <input type="number" min="1" style={{ width: 80 }} value={l.quantity} onChange={(e) => setLine(i, "quantity", e.target.value)} />
+-              <input type="number" placeholder="Promo ID (optional)" value={l.promo_id} onChange={(e) => setLine(i, "promo_id", e.target.value)} />
++              <input type="text" placeholder="Promo ID, e.g. PROMO-0001 (optional)" value={l.promo_id} onChange={(e) => setLine(i, "promo_id", e.target.value)} />
+               {lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</button>}
+             </div>))}
+           <div className="row"><button type="button" onClick={() => setLines([...lines, { product_id: "", quantity: 1, promo_id: "" }])}>+ Add line</button>
+diff --git a/scripts/migrate_v2.py b/scripts/migrate_v2.py
+index f175eba..e521aa1 100644
+--- a/scripts/migrate_v2.py
++++ b/scripts/migrate_v2.py
+@@ -65,6 +65,15 @@ def main():
+             stockout_days INT, days_of_supply DECIMAL(10,2), fill_rate DECIMAL(8,4), stockout_flag TINYINT, overstock_flag TINYINT,
+             reorder_flag TINYINT, sell_through_rate DECIMAL(8,4), PRIMARY KEY (snapshot_date, product_id)) ENGINE=InnoDB""")
+ 
++        # ---- text-ID counters (returns / promotions use VARCHAR keys like RET-051504, PROMO-0050)
++        c.exec_driver_sql("CREATE TABLE IF NOT EXISTS id_sequences (name VARCHAR(30) PRIMARY KEY, last_value BIGINT NOT NULL DEFAULT 0) ENGINE=InnoDB")
++        c.exec_driver_sql("""INSERT INTO id_sequences(name,last_value)
++            SELECT 'returns', COALESCE(MAX(CAST(SUBSTRING(return_id, 5) AS UNSIGNED)), 0) FROM returns
++            ON DUPLICATE KEY UPDATE last_value = GREATEST(last_value, VALUES(last_value))""")
++        c.exec_driver_sql("""INSERT INTO id_sequences(name,last_value)
++            SELECT 'promotions', COALESCE(MAX(CAST(SUBSTRING(promo_id, 7) AS UNSIGNED)), 0) FROM promotions
++            ON DUPLICATE KEY UPDATE last_value = GREATEST(last_value, VALUES(last_value))""")
++
+         # ---- seeds that depend on existing data (no-ops when tables are still empty)
+         c.exec_driver_sql("INSERT IGNORE INTO categories(name) SELECT DISTINCT category FROM products WHERE category IS NOT NULL")
+         c.exec_driver_sql("""INSERT IGNORE INTO supplier_products(supplier_id,product_id,supplier_sku,unit_cost,lead_time_days,minimum_order_qty,is_preferred)

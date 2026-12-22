@@ -2,7 +2,8 @@ import json
 from sqlalchemy import create_engine, text
 from .config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True, pool_size=10)
+engine = create_engine(settings.database_url, pool_pre_ping=True, pool_size=10,
+                       isolation_level="READ COMMITTED")
 
 def get_conn():
     """One DB transaction per request: commit on success, rollback if anything raises."""
