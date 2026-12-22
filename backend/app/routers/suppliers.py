@@ -45,13 +45,18 @@ class SupPatch(BaseModel):
     address: str | None = None
     lead_time_days: int | None = Field(None, ge=0)
     is_active: int | None = Field(None, ge=0, le=1)
+    version: int | None = None            # the version the editor loaded; if it is stale the update is refused
 
 @router.patch("/suppliers/{sid}")
 def update_supplier(sid: int, b: SupPatch, conn=Depends(get_conn), user=Depends(MGR)):
     f = b.model_dump(exclude_unset=True)
+    ver = f.pop("version", None)
     if not f: raise HTTPException(422, "Nothing to update")
     if not one(conn, "SELECT 1 AS x FROM suppliers WHERE supplier_id=:i", i=sid): raise HTTPException(404, "Supplier not found")
-    conn.execute(text(f"UPDATE suppliers SET {', '.join(f'{k}=:{k}' for k in f)} WHERE supplier_id=:_id"), {**f, "_id": sid})
+    r = conn.execute(text(f"UPDATE suppliers SET {', '.join(f'{k}=:{k}' for k in f)}, version = version + 1 WHERE supplier_id=:_id AND (:ver IS NULL OR version=:ver)"),
+                     {**f, "_id": sid, "ver": ver})
+    if r.rowcount == 0:
+        raise HTTPException(409, "This supplier was changed by someone else. Close the form, reload, and try again.")
     audit(conn, user, "UPDATE_SUPPLIER", "suppliers", sid, new=f)
     return {"ok": True}
 

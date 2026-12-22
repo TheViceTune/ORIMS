@@ -17,6 +17,7 @@ def main():
         c.exec_driver_sql("ALTER TABLE users MODIFY role ENUM('admin','manager','warehouse','sales','staff') NOT NULL DEFAULT 'sales'")
         # ---- products
         add("products", "is_active", "TINYINT NOT NULL DEFAULT 1")
+        add("products", "version", "INT NOT NULL DEFAULT 1")      # optimistic locking
         add("products", "sku", "VARCHAR(40) NULL")
         if one("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='products' AND index_name='uq_products_sku'") == 0:
             c.exec_driver_sql("ALTER TABLE products ADD UNIQUE INDEX uq_products_sku (sku)")
@@ -39,6 +40,7 @@ def main():
         add("suppliers", "phone", "VARCHAR(30) NULL")
         add("suppliers", "address", "VARCHAR(200) NULL")
         add("suppliers", "is_active", "TINYINT NOT NULL DEFAULT 1")
+        add("suppliers", "version", "INT NOT NULL DEFAULT 1")      # optimistic locking
         add("purchase_orders", "employee_id", "INT NULL")
         c.exec_driver_sql("ALTER TABLE purchase_orders MODIFY status ENUM('draft','ordered','partially_received','received','cancelled') NOT NULL DEFAULT 'draft'")
 

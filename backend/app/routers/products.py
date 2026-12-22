@@ -66,18 +66,23 @@ class ProductPatch(BaseModel):
     price: Decimal | None = Field(None, gt=0)
     cogs: Decimal | None = Field(None, gt=0)
     is_active: int | None = Field(None, ge=0, le=1)
+    version: int | None = None            # the version the editor loaded; if it is stale the update is refused
 
 @router.patch("/{product_id}")
 def update_product(product_id: int, b: ProductPatch, conn=Depends(get_conn), user=Depends(MGR)):
     fields = b.model_dump(exclude_unset=True)
+    ver = fields.pop("version", None)
     if not fields: raise HTTPException(422, "Nothing to update")
     old = one(conn, "SELECT * FROM products WHERE product_id=:i", i=product_id)
     if not old: raise HTTPException(404, "Product not found")
     sets = ", ".join(f"{k}=:{k}" for k in fields)        # keys come from the Pydantic model, never from the client
     try:
-        conn.execute(text(f"UPDATE products SET {sets} WHERE product_id=:_id"), {**fields, "_id": product_id})
+        r = conn.execute(text(f"UPDATE products SET {sets}, version = version + 1 WHERE product_id=:_id AND (:ver IS NULL OR version=:ver)"),
+                         {**fields, "_id": product_id, "ver": ver})
     except DBAPIError as e:
         raise HTTPException(422, f"Update rejected (price must stay above cogs, SKU must be unique): {e.orig}")
+    if r.rowcount == 0:
+        raise HTTPException(409, "This product was changed by someone else. Close the form, reload, and try again.")
     if fields.get("category"):
         conn.execute(text("INSERT IGNORE INTO categories(name) VALUES(:c)"), {"c": fields["category"]})
     audit(conn, user, "UPDATE_PRODUCT", "products", product_id, old={k: old[k] for k in fields}, new=fields)

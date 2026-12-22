@@ -16,12 +16,12 @@ export default function Products() {
 
   const save = async (v) => {
     try {
-      if (edit.product_id) { await patch(`/products/${edit.product_id}`, v); ok("Product updated"); }
+      if (edit.product_id) { await patch(`/products/${edit.product_id}`, { ...v, version: edit.version }); ok("Product updated"); }
       else { const r = await post("/products", v); ok(`Product #${r.product_id} created`); }
       setEdit(null); list.reload();
     } catch (e) { fail(e); }
   };
-  const toggle = async (p) => { try { await patch(`/products/${p.product_id}`, { is_active: p.is_active ? 0 : 1 }); list.reload(); } catch (e) { fail(e); } };
+  const toggle = async (p) => { try { await patch(`/products/${p.product_id}`, { is_active: p.is_active ? 0 : 1, version: p.version }); list.reload(); } catch (e) { fail(e); } };
   const sizes = ["S", "M", "L", "XL"].map((s) => ({ v: s, l: s }));
   const fields = [
     { name: "product_name", label: "Name", required: true }, { name: "sku", label: "SKU", placeholder: "auto" },

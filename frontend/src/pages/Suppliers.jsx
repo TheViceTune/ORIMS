@@ -20,7 +20,7 @@ export default function Suppliers() {
   const supOpts = (rows || []).map((s) => ({ v: s.supplier_id, l: `${s.supplier_id} – ${s.supplier_name}` }));
 
   const run = async (fn, msg, after) => { try { await fn(); ok(msg); after && after(); } catch (e) { fail(e); } };
-  const saveSup = (v) => run(() => (edit.supplier_id ? patch(`/suppliers/${edit.supplier_id}`, v) : post("/suppliers", v)), "Supplier saved", () => { setEdit(null); reload(); });
+  const saveSup = (v) => run(() => (edit.supplier_id ? patch(`/suppliers/${edit.supplier_id}`, { ...v, version: edit.version }) : post("/suppliers", v)), "Supplier saved", () => { setEdit(null); reload(); });
   const doImport = async (e) => {
     e.preventDefault();
     if (!imp.file) return fail(new Error("Choose a CSV file"));
@@ -40,7 +40,7 @@ export default function Suppliers() {
         <Table rows={rows || []} cols={[{ k: "supplier_id", h: "ID" }, { k: "supplier_name", h: "Name" }, { k: "phone", h: "Phone" }, { k: "email", h: "Email" }, { k: "address", h: "Address" },
           { k: "product_count", h: "Products" }, { k: "contract_until", h: "Contract until" }, { k: "is_active", h: "Status", r: (r) => <Tag v={r.is_active ? "active" : "inactive"} /> },
           ...(mgr ? [{ k: "x", h: "", r: (r) => <span className="actions"><button onClick={() => setEdit(r)}>Edit</button>
-            <button onClick={() => run(() => patch(`/suppliers/${r.supplier_id}`, { is_active: r.is_active ? 0 : 1 }), "Updated", reload)}>{r.is_active ? "Deactivate" : "Activate"}</button></span> }] : [])]} />
+            <button onClick={() => run(() => patch(`/suppliers/${r.supplier_id}`, { is_active: r.is_active ? 0 : 1, version: r.version }), "Updated", reload)}>{r.is_active ? "Deactivate" : "Activate"}</button></span> }] : [])]} />
       </>)}
 
       {tab !== "dir" && tab !== "imp" && (

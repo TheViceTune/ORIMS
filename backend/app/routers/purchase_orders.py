@@ -91,7 +91,7 @@ def receive_lines(po_id: int, b: RecvIn, conn=Depends(get_conn), user=Depends(WH
     po = one(conn, "SELECT status FROM purchase_orders WHERE po_id=:i FOR UPDATE", i=po_id)
     if not po: raise HTTPException(404, "PO not found")
     if po["status"] not in ("ordered", "partially_received"): raise HTTPException(409, f"PO is '{po['status']}', cannot receive")
-    for l in b.lines:
+    for l in sorted(b.lines, key=lambda l: l.product_id):      # always lock rows in the same order, so two receipts cannot deadlock
         it = one(conn, "SELECT qty_ordered, qty_received FROM purchase_order_items WHERE po_id=:i AND product_id=:p FOR UPDATE", i=po_id, p=l.product_id)
         if not it: raise HTTPException(404, f"Product {l.product_id} is not on this PO")
         if l.quantity > it["qty_ordered"] - it["qty_received"]:
