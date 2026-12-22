@@ -1,29 +1,163 @@
-import { useOutletContext, Link } from "react-router-dom";
-import { Table, useGet, money, Msg } from "../ui.jsx";
+import { useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import { post, patch } from "../api.js";
+import { Pager, useList } from "../ui.jsx";
+import { hasRole } from "../perms.js";
 
-export default function Dashboard() {
+const INKS = ["#a16207", "#c2410c", "#15803d", "#be123c", "#1d4ed8", "#7e22ce"];
+const ink = (s) => INKS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % INKS.length];
+const cid = (id) => "C" + String(id).padStart(4, "0");
+
+const CSS = `
+.m-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 100; }
+.m-box { background: #fff; border-radius: 12px; width: min(520px, 92vw); max-height: 90vh; overflow: auto; }
+.m-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid #e5e7eb; }
+.m-head h2 { margin: 0; }
+.m-head button { border: none; background: none; font-size: 24px; color: #64748b; }
+.m-body { padding: 20px 24px 24px; }
+.m-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.m-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.m-form input { width: 100%; }
+.m-form .full { grid-column: 1 / -1; }
+.m-form .save { justify-self: start; background: #1e3a8a; color: #fff; padding: 10px 20px; }
+.p-table { overflow: visible; }
+.menu-back { position: fixed; inset: 0; z-index: 20; }
+.p-table td .menu { position: absolute; right: 0; top: 100%; z-index: 30; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; width: 170px; }
+.p-table td .menu button { display: block; width: 100%; text-align: left; font-size: 14px; padding: 8px 12px; }
+.p-table td .menu button:hover { background: #f1f5f9; }
+.p-table td .menu button.red { color: #dc2626; }
+.del { text-align: center; color: #475569; }
+.del .mark { width: 56px; height: 56px; margin: 0 auto 12px; border: 4px solid #9ca3af; border-radius: 50%; display: grid; place-items: center; font-size: 30px; font-weight: 700; color: #9ca3af; }
+.del .btns { display: flex; justify-content: center; gap: 24px; margin-top: 20px; }
+.del .btns button { padding: 12px 22px; font-weight: 600; }
+.del .btns button.yes { background: #dc2626; border-color: #dc2626; color: #fff; }
+`;
+
+function Modal({ title, onClose, children }) {
+  return (
+    <div className="m-back" onClick={onClose}>
+      <div className="m-box" onClick={(e) => e.stopPropagation()}>
+        <div className="m-head"><h2>{title}</h2><button onClick={onClose}>×</button></div>
+        <div className="m-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function Customers() {
   const { user } = useOutletContext();
-  const [d, , err] = useGet("/reports/dashboard");
-  if (err) return <Msg m={{ text: err.message, error: true }} />;
-  if (!d) return <p className="muted">Loading…</p>;
+  const canEdit = hasRole(user, "sales", "manager");
+  const [f, setF] = useState({});
+  const list = useList("/customers", f);
+  const [form, setForm] = useState(null); // {} = add, customer = edit
+  const [del, setDel] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const rows = (list.rows ?? []).filter((r) => r.is_active);
+  const editing = form?.customer_id;
+
+  const run = async (action) => {
+    try { await action(); setForm(null); setDel(null); list.reload(); }
+    catch (e) { alert(e.message); }
+  };
+  const save = (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries([...new FormData(e.target)].filter(([, v]) => v !== ""));
+    run(() => (editing ? patch(`/customers/${editing}`, body) : post("/customers", body)));
+  };
+  const remove = () => run(() => patch(`/customers/${del.customer_id}/active?active=0`));
+  const exportCsv = () => {
+    const keys = ["customer_id", "full_name", "phone", "email", "zip", "signup_date", "acquisition_channel"];
+    const csv = [keys, ...rows.map((r) => keys.map((k) => r[k]))]
+      .map((line) => line.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","))
+      .join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = "customers.csv";
+    a.click();
+  };
+
+  const field = (label, name, props = {}, full = false) => (
+    <label className={full ? "full" : ""}>
+      {label}
+      <input name={name} defaultValue={form?.[name] ?? ""} readOnly={!canEdit} {...props} />
+    </label>
+  );
+
   return (
     <>
-      <h1>Dashboard</h1>
-      <p className="muted">Sales figures cover the 30 days up to the last order in the data ({d.as_of}).</p>
-      <div className="cards">
-        <div className="card"><div className="muted">Revenue (30 days)</div><div className="big">{money(d.revenue_30d)}</div></div>
-        <div className="card"><div className="muted">Orders (30 days)</div><div className="big">{money(d.orders_30d)}</div></div>
-        <div className="card"><div className="muted">Open orders</div><div className="big">{d.open_orders}</div><Link to="/orders">View</Link></div>
-        <div className="card"><div className="muted">Low-stock SKUs</div><div className="big warn">{d.low_stock_count}</div><Link to="/inventory">View</Link></div>
-        <div className="card"><div className="muted">Returns awaiting inspection</div><div className="big">{d.pending_returns}</div><Link to="/returns">View</Link></div>
+      <style>{CSS}</style>
+      <div className="p-actions">
+        <button onClick={exportCsv}>Export</button>
+        {canEdit && <button className="dark" onClick={() => setForm({})}>+ Add Customer</button>}
       </div>
-      <h2>Lowest available stock</h2>
-      <Table cols={[{ k: "product_id", h: "ID" }, { k: "product_name", h: "Product" }, { k: "on_hand", h: "On hand" },
-        { k: "reserved", h: "Reserved" }, { k: "available", h: "Available" }, { k: "reorder_point", h: "Reorder at" }]} rows={d.low_stock} empty="Nothing is low on stock" />
-      {["admin", "manager", "warehouse"].includes(user.role) && (<>
-        <h2>Supplier contracts expiring within 60 days</h2>
-        <Table cols={[{ k: "contract_id", h: "Contract" }, { k: "supplier_name", h: "Supplier" }, { k: "end_date", h: "Ends" }, { k: "days_left", h: "Days left" }]}
-               rows={d.expiring_contracts} empty="No contracts expiring soon" /></>)}
+
+      {form && (
+        <Modal title={editing ? `Edit ${cid(editing)}` : "Add Customer"} onClose={() => setForm(null)}>
+          <form className="m-form" onSubmit={save}>
+            {field("Name", "full_name", { required: !editing }, true)}
+            {field("Email", "email", { type: "email" }, true)}
+            {field("Phone", "phone")}
+            {field("ZIP", "zip", { type: "number", required: true })}
+            {editing && field("Signed up", "signup_date", { disabled: true })}
+            {field("Channel", "acquisition_channel", {}, !editing)}
+            {canEdit && <button type="submit" className="save full">{editing ? "Save changes" : "Add Customer"}</button>}
+          </form>
+        </Modal>
+      )}
+
+      {del && (
+        <Modal title={`Delete ${cid(del.customer_id)}`} onClose={() => setDel(null)}>
+          <div className="del">
+            <div className="mark">!</div>
+            <p>Are you sure you want to delete {del.full_name || cid(del.customer_id)}?</p>
+            <small>The customer will be hidden. Order history is kept.</small>
+            <div className="btns">
+              <button className="yes" onClick={remove}>Yes, I'm sure</button>
+              <button onClick={() => setDel(null)}>No, cancel</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
+
+      <div className="p-panel">
+        <h1>Customers</h1>
+        <p className="muted">Manage your customers and their details.</p>
+        <input
+          placeholder="Search anything..."
+          onChange={(e) => setF(e.target.value ? { q: e.target.value } : {})}
+          style={{ width: "100%", maxWidth: 420, padding: "12px 14px", borderRadius: 10, marginBottom: 8 }}
+        />
+        <table className="p-table">
+          <thead>
+            <tr><th></th><th>ID</th><th>Name</th><th>Phone</th><th>ZIP</th><th>Signed up</th><th>Channel</th><th></th></tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.customer_id}>
+                <td><div className="p-icon" style={{ background: ink(r.full_name || "?"), color: "#fff" }}>{(r.full_name || "?")[0]}</div></td>
+                <td>{cid(r.customer_id)}</td>
+                <td>{r.full_name}<div className="muted">{r.email}</div></td>
+                <td>{r.phone}</td>
+                <td>{r.zip}</td>
+                <td>{r.signup_date}</td>
+                <td>{r.acquisition_channel}</td>
+                <td style={{ position: "relative" }}>
+                  <button onClick={() => setMenu(r.customer_id)}>⋯</button>
+                  {menu === r.customer_id && (
+                    <div className="menu">
+                      <button onClick={() => { setForm(r); setMenu(null); }}>{canEdit ? "Edit customer" : "View details"}</button>
+                      {canEdit && <button className="red" onClick={() => { setDel(r); setMenu(null); }}>Delete customer</button>}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <Pager {...list} />
+      </div>
     </>
   );
 }

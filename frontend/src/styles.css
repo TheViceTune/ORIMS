@@ -61,3 +61,105 @@ tr.click { cursor:pointer; } tr.click:hover td { background:#f5f8ff; } tr.sel td
 pre { background:#f5f6fa; padding:8px; border-radius:6px; overflow:auto; font-size:12px; }
 .tag.paid, .tag.active, .tag.ok, .tag.refunded { background:#dcfce7; } .tag.inactive, .tag.out, .tag.rejected { background:#fee2e2; }
 .tag.reorder, .tag.pending, .tag.requested, .tag.partially_received, .tag.draft, .tag.partially_refunded { background:#fff4d6; }
+.p-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.p-actions button {
+    width: auto;
+    padding: 10px 18px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: #fff;
+    color: #0f172a;
+    cursor: pointer;
+}
+
+.p-actions button.dark {
+    background: #0f172a;
+    color: #fff;
+}
+
+.p-panel {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 28px;
+}
+
+.p-table {
+    border: none;
+}
+
+.p-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+}
+
+.p-badge {
+    padding: 3px 12px;
+    border-radius: 99px;
+    border: 1px solid rgba(0, 0, 0, .12);
+    font-size: 13px;
+}
+
+.p-panel h1 {
+    color: #020617;
+    font-size: 30px;
+    margin: 0 0 4px;
+}
+
+.p-panel>p.muted {
+    margin-top: 0;
+}
+
+.p-table td {
+    color: #020617;
+}
+
+.p-table th {
+    color: #475569;
+    font-weight: 600;
+}
+
+.p-table td:nth-child(3) {
+    font-weight: 700;
+}
+
+.p-table td .muted {
+    color: #64748b;
+    font-weight: 400;
+    font-size: 13px;
+}
+
+.p-table td button {
+    border: none;
+    background: none;
+    color: #020617;
+    font-weight: 700;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.p-badge {
+    font-weight: 700;
+    border: 1.5px solid currentColor !important;
+}
+
+.p-table tbody td,
+.p-table tbody td:nth-child(3) {
+    color: #020617;
+    font-weight: 600;
+}
+
+.p-table tbody td:nth-child(3) .muted {
+    color: rgba(2, 6, 23, .55);
+    font-weight: 400;
+}
