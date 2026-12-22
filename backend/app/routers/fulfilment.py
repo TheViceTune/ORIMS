@@ -48,7 +48,7 @@ class Inspect(BaseModel):
     disposition: Literal["restock", "damaged", "discard"]
 
 @returns_router.post("/{rid}/inspect")
-def inspect(rid: int, b: Inspect, conn=Depends(get_conn), user=Depends(allow("warehouse", "manager"))):
+def inspect(rid: str, b: Inspect, conn=Depends(get_conn), user=Depends(allow("warehouse", "manager"))):
     r = one(conn, "SELECT * FROM returns WHERE return_id=:i FOR UPDATE", i=rid)
     if not r: raise HTTPException(404, "Return not found")
     if r["return_status"] != "requested": raise HTTPException(409, f"Return is already '{r['return_status']}'")
@@ -70,7 +70,7 @@ def inspect(rid: int, b: Inspect, conn=Depends(get_conn), user=Depends(allow("wa
     return {"return_id": rid, "return_status": "refunded", "disposition": b.disposition}
 
 @returns_router.post("/{rid}/reject")
-def reject(rid: int, conn=Depends(get_conn), user=Depends(allow("warehouse", "manager"))):
+def reject(rid: str, conn=Depends(get_conn), user=Depends(allow("warehouse", "manager"))):
     r = one(conn, "SELECT return_status FROM returns WHERE return_id=:i FOR UPDATE", i=rid)
     if not r: raise HTTPException(404, "Return not found")
     if r["return_status"] != "requested": raise HTTPException(409, "Only requested returns can be rejected")

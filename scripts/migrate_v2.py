@@ -65,6 +65,15 @@ def main():
             stockout_days INT, days_of_supply DECIMAL(10,2), fill_rate DECIMAL(8,4), stockout_flag TINYINT, overstock_flag TINYINT,
             reorder_flag TINYINT, sell_through_rate DECIMAL(8,4), PRIMARY KEY (snapshot_date, product_id)) ENGINE=InnoDB""")
 
+        # ---- text-ID counters (returns / promotions use VARCHAR keys like RET-051504, PROMO-0050)
+        c.exec_driver_sql("CREATE TABLE IF NOT EXISTS id_sequences (name VARCHAR(30) PRIMARY KEY, seq_value BIGINT NOT NULL DEFAULT 0) ENGINE=InnoDB")
+        c.exec_driver_sql("""INSERT INTO id_sequences(name,seq_value)
+            SELECT 'returns', COALESCE(MAX(CAST(SUBSTRING(return_id, 5) AS UNSIGNED)), 0) FROM returns
+            ON DUPLICATE KEY UPDATE seq_value = GREATEST(seq_value, VALUES(seq_value))""")
+        c.exec_driver_sql("""INSERT INTO id_sequences(name,seq_value)
+            SELECT 'promotions', COALESCE(MAX(CAST(SUBSTRING(promo_id, 7) AS UNSIGNED)), 0) FROM promotions
+            ON DUPLICATE KEY UPDATE seq_value = GREATEST(seq_value, VALUES(seq_value))""")
+
         # ---- seeds that depend on existing data (no-ops when tables are still empty)
         c.exec_driver_sql("INSERT IGNORE INTO categories(name) SELECT DISTINCT category FROM products WHERE category IS NOT NULL")
         c.exec_driver_sql("""INSERT IGNORE INTO supplier_products(supplier_id,product_id,supplier_sku,unit_cost,lead_time_days,minimum_order_qty,is_preferred)

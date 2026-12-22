@@ -24,7 +24,7 @@ export default function Orders() {
     e.preventDefault();
     try {
       const r = await post("/orders", { customer_id: Number(cust.customer_id), payment_method: cust.payment_method, order_source: cust.order_source || null, device_type: cust.device_type || null,
-        items: lines.filter((l) => l.product_id).map((l) => ({ product_id: Number(l.product_id), quantity: Number(l.quantity), promo_id: l.promo_id ? Number(l.promo_id) : null })) });
+        items: lines.filter((l) => l.product_id).map((l) => ({ product_id: Number(l.product_id), quantity: Number(l.quantity), promo_id: l.promo_id.trim() || null })) });
       ok(`Order #${r.order_id} created, total ${money(r.total)} (prices and discounts calculated by the server). Stock reserved.`);
       setOpen(false); setLines([{ product_id: "", quantity: 1, promo_id: "" }]); list.reload(); load(r.order_id);
     } catch (x) { fail(x); }
@@ -53,7 +53,7 @@ export default function Orders() {
             <div className="row" key={i}>
               <input type="number" placeholder="Product ID" value={l.product_id} onChange={(e) => setLine(i, "product_id", e.target.value)} />
               <input type="number" min="1" style={{ width: 80 }} value={l.quantity} onChange={(e) => setLine(i, "quantity", e.target.value)} />
-              <input type="number" placeholder="Promo ID (optional)" value={l.promo_id} onChange={(e) => setLine(i, "promo_id", e.target.value)} />
+              <input type="text" placeholder="Promo ID, e.g. PROMO-0001 (optional)" value={l.promo_id} onChange={(e) => setLine(i, "promo_id", e.target.value)} />
               {lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</button>}
             </div>))}
           <div className="row"><button type="button" onClick={() => setLines([...lines, { product_id: "", quantity: 1, promo_id: "" }])}>+ Add line</button>

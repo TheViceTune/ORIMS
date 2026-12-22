@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from ..db import get_conn, one, page, audit
+from ..ids import next_id
 from ..security import current_user, allow
 
 router = APIRouter(prefix="/promotions", tags=["promotions"])
@@ -31,13 +32,15 @@ class PromoIn(BaseModel):
 def create(b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
     if b.end_date < b.start_date: raise HTTPException(422, "end_date must be on or after start_date")
     if b.promo_type == "percentage" and b.discount_value > 100: raise HTTPException(422, "percentage must be 100 or less")
-    r = conn.execute(text("""INSERT INTO promotions(promo_name,promo_type,discount_value,start_date,end_date,applicable_category)
-        VALUES(:promo_name,:promo_type,:discount_value,:start_date,:end_date,:applicable_category)"""), b.model_dump())
-    audit(conn, user, "CREATE_PROMO", "promotions", r.lastrowid, new=b.model_dump(mode="json"))
-    return {"promo_id": r.lastrowid}
+    pid = next_id(conn, "promotions", "PROMO-", 4)
+    conn.execute(text("""INSERT INTO promotions(promo_id,promo_name,promo_type,discount_value,start_date,end_date,applicable_category)
+        VALUES(:promo_id,:promo_name,:promo_type,:discount_value,:start_date,:end_date,:applicable_category)"""),
+        {**b.model_dump(), "promo_id": pid})
+    audit(conn, user, "CREATE_PROMO", "promotions", pid, new=b.model_dump(mode="json"))
+    return {"promo_id": pid}
 
 @router.put("/{pid}")
-def update(pid: int, b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
+def update(pid: str, b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
     old = one(conn, "SELECT * FROM promotions WHERE promo_id=:i", i=pid)
     if not old: raise HTTPException(404, "Promotion not found")
     if b.end_date < b.start_date: raise HTTPException(422, "end_date must be on or after start_date")

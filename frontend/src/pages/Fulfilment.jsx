@@ -55,10 +55,10 @@ export function Returns() {
   const [reg, setReg] = useState(false);
   const inspect = async (r, disposition) => {
     const label = { restock: "RESTOCK (adds stock back)", damaged: "mark DAMAGED (no stock added)", discard: "DISCARD (no stock added)" }[disposition];
-    if (!window.confirm(`Return #${r.return_id}: ${label} and refund ${money(r.refund_amount)}?`)) return;
-    try { await post(`/returns/${r.return_id}/inspect`, { disposition }); ok(`Return #${r.return_id} inspected: ${disposition}`); list.reload(); } catch (e) { fail(e); }
+    if (!window.confirm(`Return ${r.return_id}: ${label} and refund ${money(r.refund_amount)}?`)) return;
+    try { await post(`/returns/${r.return_id}/inspect`, { disposition }); ok(`Return ${r.return_id} inspected: ${disposition}`); list.reload(); } catch (e) { fail(e); }
   };
-  const reject = async (r) => { try { await post(`/returns/${r.return_id}/reject`); ok(`Return #${r.return_id} rejected`); list.reload(); } catch (e) { fail(e); } };
+  const reject = async (r) => { try { await post(`/returns/${r.return_id}/reject`); ok(`Return ${r.return_id} rejected`); list.reload(); } catch (e) { fail(e); } };
   const register = async (v) => { try { await post(`/orders/${v.order_id}/returns`, { product_id: v.product_id, quantity: v.quantity, reason: v.reason, refund_amount: v.refund_amount }); ok("Return registered"); setReg(false); list.reload(); } catch (e) { fail(e); } };
   return (
     <>

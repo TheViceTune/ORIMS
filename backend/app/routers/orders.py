@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text, bindparam
 from ..db import get_conn, rows, one, page, scalar, audit
+from ..ids import next_id
 from ..security import current_user, allow
 
 router = APIRouter(prefix="/orders", tags=["orders"])
@@ -18,7 +19,7 @@ TRANSITIONS = {"created": ["paid", "cancelled"], "paid": ["shipped", "cancelled"
 class Line(BaseModel):
     product_id: int
     quantity: int = Field(gt=0)
-    promo_id: int | None = None
+    promo_id: str | None = None
 
 class OrderIn(BaseModel):
     customer_id: int
@@ -209,8 +210,9 @@ def register_return(order_id: int, b: ReturnIn, conn=Depends(get_conn), user=Dep
     if b.quantity > line["quantity"] - already:
         raise HTTPException(409, f"Only {line['quantity'] - already} unit(s) of this line can still be returned")
     refund = b.refund_amount if b.refund_amount is not None else Decimal(str(line["unit_price"])) * b.quantity
-    rid = conn.execute(text("""INSERT INTO returns(order_id,product_id,return_date,return_reason,return_quantity,refund_amount,return_status,employee_id)
-        VALUES(:o,:p,CURDATE(),:r,:q,:a,'requested',:e)"""),
-        {"o": order_id, "p": b.product_id, "r": b.reason, "q": b.quantity, "a": refund, "e": user["user_id"]}).lastrowid
+    rid = next_id(conn, "returns", "RET-", 6)
+    conn.execute(text("""INSERT INTO returns(return_id,order_id,product_id,return_date,return_reason,return_quantity,refund_amount,return_status,employee_id)
+        VALUES(:id,:o,:p,CURDATE(),:r,:q,:a,'requested',:e)"""),
+        {"id": rid, "o": order_id, "p": b.product_id, "r": b.reason, "q": b.quantity, "a": refund, "e": user["user_id"]})
     audit(conn, user, "REGISTER_RETURN", "returns", rid, new=b.model_dump(mode="json"))
     return {"return_id": rid, "return_status": "requested"}
