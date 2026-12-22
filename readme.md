@@ -1,4 +1,4 @@
-```markdown
+
 # Online Retail Inventory and Order Management System (ORIMS)
 
 ## 1. Brief Description
@@ -228,4 +228,3 @@ docker compose exec api pytest -v
 | Database Implementation, Constraints & Architecture Document | Dec 25, 2026 | Completed |
 | Triggers, Stored Procedures, API Routers, Frontend & Concurrency Control | Dec 26, 2026 | Completed |
 | End-to-End Testing, Concurrency Verification, Documentation & Final Defense | Dec 27–28, 2026 | In Progress |
-```
