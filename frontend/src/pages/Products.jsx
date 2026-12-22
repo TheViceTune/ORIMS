@@ -1,53 +1,206 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
-import { get, post, patch } from "../api.js";
-import { Table, Pager, Filters, Form, Msg, useMsg, useList, useGet, Tag, money } from "../ui.jsx";
-import { hasRole } from "../perms.js";
+import { useGet, money, Msg } from "../ui.jsx";
+import { post, patch } from "../api.js";
+
+const LIMIT = 25;
+const COLORS = ["#fef3c7", "#ffedd5", "#dcfce7", "#ffe4e6", "#dbeafe", "#f3e8ff"];
+const INKS = ["#a16207", "#c2410c", "#15803d", "#be123c", "#1d4ed8", "#7e22ce"];
+const pick = (list, s = "") => list[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % list.length];
+const color = (s) => pick(COLORS, s);
+const ink = (s) => pick(INKS, s);
+const pid = (id) => "P" + String(id).padStart(4, "0");
+
+const CSS = `
+.m-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 100; }
+.m-box { background: #fff; border-radius: 12px; width: min(490px, 92vw); max-height: 90vh; overflow: auto; }
+.m-head { display: flex; justify-content: space-between; align-items: center; padding: 20px 24px; border-bottom: 1px solid #e5e7eb; }
+.m-head h2 { margin: 0; }
+.m-head button { width: auto; border: none; background: none; font-size: 24px; cursor: pointer; color: #64748b; }
+.m-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 24px; }
+.m-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.m-form input { width: 100%; box-sizing: border-box; }
+.m-form .full { grid-column: 1 / -1; }
+.m-form .save { justify-self: start; width: auto; background: #1e3a8a; color: #fff; border: none; border-radius: 8px; padding: 10px 20px; cursor: pointer; }
+.p-table { overflow: visible; }
+.menu-back { position: fixed; inset: 0; z-index: 20; }
+.p-table td .menu { position: absolute; right: 0; top: 100%; z-index: 30; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; width: 150px; }
+.p-table td .menu button { display: block; width: 100%; text-align: left; font-size: 14px; font-weight: 600; padding: 8px 12px; }
+.p-table td .menu button:hover { background: #f1f5f9; }
+.p-table td .menu button.red { color: #dc2626; }
+.del { text-align: center; padding: 24px; color: #475569; }
+.del .mark { width: 56px; height: 56px; margin: 0 auto 12px; border: 4px solid #9ca3af; border-radius: 50%; display: grid; place-items: center; font-size: 30px; font-weight: 700; color: #9ca3af; }
+.del .btns { display: flex; justify-content: center; gap: 24px; margin-top: 20px; }
+.del .btns button { padding: 12px 22px; font-weight: 600; border-radius: 8px; }
+.del .btns button.yes { background: #dc2626; border-color: #dc2626; color: #fff; }
+`;
+
+function ProductModal({ product, onClose }) {
+  const p = product.product_id ? product : null;
+
+  const save = async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries([...new FormData(e.target)].filter(([, v]) => v !== ""));
+    try {
+      if (p) {
+        if (Number(body.on_hand) === p.on_hand) delete body.on_hand;
+        await patch(`/products/${p.product_id}`, { ...body, version: p.version });
+      } else {
+        await post("/products", body);
+      }
+      window.location.reload();
+    } catch (x) {
+      alert(x.message);
+    }
+  };
+
+  const field = (label, name, props = {}, full = false) => (
+    <label className={full ? "full" : ""}>
+      {label}
+      <input name={name} defaultValue={p?.[name] ?? ""} {...props} />
+    </label>
+  );
+  const num = { type: "number", step: "0.01", min: "0.01", required: true };
+
+  return (
+    <div className="m-back" onClick={onClose}>
+      <div className="m-box" onClick={(e) => e.stopPropagation()}>
+        <div className="m-head">
+          <h2>{p ? `Details for ${p.product_name}` : "Add Product"}</h2>
+          <button type="button" onClick={onClose}>×</button>
+        </div>
+        <form className="m-form" onSubmit={save}>
+          {field("Name", "product_name", { required: true }, true)}
+          {field("Price", "price", num)}
+          {field("Cost", "cogs", num)}
+          {field("Category", "category")}
+          {field("Quantity", p ? "on_hand" : "initial_stock", { type: "number", min: "0" })}
+          {field("Size", "size")}
+          {field("Color", "color")}
+          <button type="submit" className="save full">{p ? "Save changes" : "Add Product"}</button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function DeleteModal({ product, onClose }) {
+  const remove = async () => {
+    try {
+      await patch(`/products/${product.product_id}`, { is_active: 0, version: product.version });
+      window.location.reload();
+    } catch (x) {
+      alert(x.message);
+    }
+  };
+
+  return (
+    <div className="m-back" onClick={onClose}>
+      <div className="m-box" onClick={(e) => e.stopPropagation()}>
+        <div className="m-head">
+          <h2>Delete Product {pid(product.product_id)}</h2>
+          <button type="button" onClick={onClose}>×</button>
+        </div>
+        <div className="del">
+          <div className="mark">!</div>
+          <p>Are you sure you want to delete {product.product_name}?</p>
+          <small>It will be removed from the product list.</small>
+          <div className="btns">
+            <button className="yes" onClick={remove}>Yes, I'm sure</button>
+            <button onClick={onClose}>No, cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Products() {
-  const { user } = useOutletContext();
-  const mgr = hasRole(user, "manager");
-  const [f, setF] = useState({});
-  const list = useList("/products", f);
-  const [cats] = useGet("/categories");
-  const [edit, setEdit] = useState(null);           // null | {} (new) | product row
-  const [m, ok, fail] = useMsg();
-  const catOpts = (cats || []).map((c) => ({ v: c.name, l: c.name }));
+  const [q, setQ] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const params = new URLSearchParams({ limit: LIMIT, offset, active: 1 });
+  if (q) params.set("q", q);
+  const [d, , err] = useGet(`/products?${params}`);
 
-  const save = async (v) => {
-    try {
-      if (edit.product_id) { await patch(`/products/${edit.product_id}`, { ...v, version: edit.version }); ok("Product updated"); }
-      else { const r = await post("/products", v); ok(`Product #${r.product_id} created`); }
-      setEdit(null); list.reload();
-    } catch (e) { fail(e); }
+  if (err) return <Msg m={{ text: err.message, error: true }} />;
+  if (!d) return <p className="muted">Loading…</p>;
+  const rows = d.items ?? d.rows ?? d.data ?? [];
+  const total = d.total ?? rows.length;
+
+  const exportCsv = () => {
+    const keys = ["product_id", "sku", "product_name", "category", "price", "on_hand", "reserved"];
+    const csv = [keys, ...rows.map((r) => keys.map((k) => r[k]))]
+      .map((line) => line.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","))
+      .join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = "products.csv";
+    a.click();
   };
-  const toggle = async (p) => { try { await patch(`/products/${p.product_id}`, { is_active: p.is_active ? 0 : 1, version: p.version }); list.reload(); } catch (e) { fail(e); } };
-  const sizes = ["S", "M", "L", "XL"].map((s) => ({ v: s, l: s }));
-  const fields = [
-    { name: "product_name", label: "Name", required: true }, { name: "sku", label: "SKU", placeholder: "auto" },
-    { name: "category", label: "Category", type: "select", options: catOpts }, { name: "segment", label: "Segment" },
-    { name: "size", label: "Size", type: "select", options: sizes }, { name: "color", label: "Color" },
-    { name: "price", label: "Price", type: "number", step: "0.01", required: true }, { name: "cogs", label: "Cost (COGS)", type: "number", step: "0.01", required: true },
-    ...(edit && !edit.product_id ? [{ name: "initial_stock", label: "Initial stock", type: "number" }] : []),
-  ];
+
   return (
     <>
-      <h1>Products</h1>
-      <Filters onApply={setF} fields={[{ name: "q", label: "Search name / SKU / ID" },
-        { name: "category", label: "Category", type: "select", options: catOpts },
-        { name: "active", label: "Status", type: "select", options: [{ v: 1, l: "Active" }, { v: 0, l: "Inactive" }] }]} />
-      {mgr && <div className="row"><button className="primary" onClick={() => setEdit({})}>+ New product</button></div>}
-      <Msg m={m} />
-      {edit && <div className="panel"><h3>{edit.product_id ? `Edit product #${edit.product_id}` : "New product"}</h3>
-        <Form key={edit.product_id || "new"} fields={fields} initial={edit} onSubmit={save} onCancel={() => setEdit(null)} /></div>}
-      <Table rows={list.rows} cols={[
-        { k: "product_id", h: "ID" }, { k: "sku", h: "SKU" }, { k: "product_name", h: "Name" }, { k: "category", h: "Category" },
-        { k: "size", h: "Size" }, { k: "color", h: "Color" }, { k: "price", h: "Price", r: (r) => money(r.price) }, { k: "cogs", h: "Cost", r: (r) => money(r.cogs) },
-        { k: "on_hand", h: "On hand" }, { k: "reserved", h: "Reserved" }, { k: "is_active", h: "Status", r: (r) => <Tag v={r.is_active ? "active" : "inactive"} /> },
-        ...(mgr ? [{ k: "x", h: "", r: (r) => <span className="actions"><button onClick={() => setEdit(r)}>Edit</button>
-          <button onClick={() => toggle(r)}>{r.is_active ? "Deactivate" : "Activate"}</button></span> }] : []),
-      ]} />
-      <Pager {...list} />
+      <style>{CSS}</style>
+      <div className="p-actions">
+        <button onClick={exportCsv}>Export</button>
+        <button className="dark" onClick={() => setEditing({})}>+ Add Product</button>
+      </div>
+
+      {editing && <ProductModal product={editing} onClose={() => setEditing(null)} />}
+      {deleting && <DeleteModal product={deleting} onClose={() => setDeleting(null)} />}
+      {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
+
+      <div className="p-panel">
+        <h1>Products</h1>
+        <p className="muted">Manage your products and their details.</p>
+        <div style={{ position: "relative", marginBottom: 16, maxWidth: 420 }}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2"
+               style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}>
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            placeholder="Search anything..."
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setOffset(0); }}
+            style={{ width: "100%", maxWidth: "none", boxSizing: "border-box", padding: "12px 14px 12px 42px", borderRadius: 10, border: "1px solid #e5e7eb" }}
+          />
+        </div>
+        <table className="p-table">
+          <thead>
+            <tr><th></th><th>ID</th><th>Name</th><th>Size / Color</th><th>Price</th><th>Quantity</th><th>Category</th><th></th></tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.product_id}>
+                <td><div className="p-icon" style={{ background: ink(r.product_name), color: "#fff" }}>{r.product_name?.[0]}</div></td>
+                <td>{pid(r.product_id)}</td>
+                <td>{r.product_name}<div className="muted">{r.sku}</div></td>
+                <td>{[r.size, r.color].filter(Boolean).join(" / ")}</td>
+                <td>{money(r.price)}</td>
+                <td>{r.on_hand}</td>
+                <td>{r.category && <span className="p-badge" style={{ background: color(r.category), color: ink(r.category) }}>{r.category}</span>}</td>
+                <td style={{ position: "relative" }}>
+                  <button onClick={() => setMenu(r.product_id)}>⋯</button>
+                  {menu === r.product_id && (
+                    <div className="menu">
+                      <button onClick={() => { setEditing(r); setMenu(null); }}>View Details</button>
+                      <button className="red" onClick={() => { setDeleting(r); setMenu(null); }}>Delete</button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 16 }}>
+          <span className="muted">Showing {rows.length ? offset + 1 : 0}-{offset + rows.length} of {total} products</span>
+          <button style={{ marginLeft: "auto" }} disabled={!offset} onClick={() => setOffset(offset - LIMIT)}>‹</button>
+          <button disabled={offset + LIMIT >= total} onClick={() => setOffset(offset + LIMIT)}>›</button>
+        </div>
+      </div>
     </>
   );
 }

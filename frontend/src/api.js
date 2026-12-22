@@ -46,3 +46,4 @@ export async function login(username, password) {
   if (!r.ok) throw new Error(d.detail || "Login failed");
   localStorage.setItem("t", d.access_token);
 }
+

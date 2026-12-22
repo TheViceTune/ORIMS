@@ -5,21 +5,16 @@ import { SCREENS, canSee } from "./perms.js";
 import Login from "./pages/Login.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Products from "./pages/Products.jsx";
-import Categories from "./pages/Categories.jsx";
 import Customers from "./pages/Customers.jsx";
 import Orders from "./pages/Orders.jsx";
-import { Payments, Shipments, Returns } from "./pages/Fulfilment.jsx";
+import { Returns } from "./pages/Fulfilment.jsx";
 import Promotions from "./pages/Promotions.jsx";
 import Suppliers from "./pages/Suppliers.jsx";
-import Purchasing from "./pages/Purchasing.jsx";
-import Inventory from "./pages/Inventory.jsx";
-import Reports from "./pages/Reports.jsx";
-import DataExplorer from "./pages/DataExplorer.jsx";
-import Admin from "./pages/Admin.jsx";
 
-const PAGES = { "/": Dashboard, "/products": Products, "/categories": Categories, "/customers": Customers, "/orders": Orders,
-  "/payments": Payments, "/shipments": Shipments, "/returns": Returns, "/promotions": Promotions, "/suppliers": Suppliers,
-  "/purchasing": Purchasing, "/inventory": Inventory, "/reports": Reports, "/data": DataExplorer, "/admin": Admin };
+const PAGES = { "/": Dashboard, "/products": Products, "/customers": Customers, "/orders": Orders,
+  "/returns": Returns, "/suppliers": Suppliers, "/promotions": Promotions };
+
+const SHOWN = SCREENS.filter((s) => PAGES[s.path]);
 
 function Layout() {
   const [user, setUser] = useState(null);
@@ -30,7 +25,7 @@ function Layout() {
     <div className="shell">
       <aside className="side">
         <b className="brand">ORIMS</b>
-        {SCREENS.filter((s) => canSee(user, s.roles)).map((s) => <NavLink key={s.path} to={s.path} end={s.path === "/"}>{s.label}</NavLink>)}
+        {SHOWN.filter((s) => canSee(user, s.roles)).map((s) => <NavLink key={s.path} to={s.path} end={s.path === "/"}>{s.label}</NavLink>)}
         <div className="spacer" />
         <div className="muted small">{user.username} ({user.role})</div>
         <button onClick={logout}>Logout</button>
@@ -45,7 +40,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<Layout />}>
-        {SCREENS.map((s) => { const P = PAGES[s.path]; return <Route key={s.path} path={s.path === "/" ? undefined : s.path} index={s.path === "/"} element={<P />} />; })}
+        {SHOWN.map((s) => { const P = PAGES[s.path]; return <Route key={s.path} path={s.path === "/" ? undefined : s.path} index={s.path === "/"} element={<P />} />; })}
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
