@@ -219,6 +219,15 @@ Standard master records are created and maintained through dedicated API endpoin
 
 *(Note: Supplier records are similarly maintained under `/suppliers` by `manager` using optimistic locking on `version`, while Orders follow the transactional status workflow).*
 
+### 6.15 Additions for the new frontend
+
+- `GET /reports/dashboard` also returns `revenue_prev_30d`, `orders_prev_30d` and `monthly_revenue` (12 months).
+- `GET /products` searches by category too; product responses include `supplier`.
+- `GET /customers?active=1` returns only active customers, with correct page totals.
+- `PATCH /promotions/{id}/active?active=0|1` switches a promotion on or off without changing its dates.
+- `scripts/migrate_v2.py` adds `promotions.is_active` and marks imported returns with no status as `refunded`. Run it on existing databases.
+- `scripts/seed_synthetic.py` fills empty customer and supplier contact fields with demo data.
+
 ## 7. Frontend
 
 | Screen | Route | Visible to |

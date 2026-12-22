@@ -8,6 +8,11 @@ from ..security import current_user, allow
 
 router = APIRouter(prefix="/products", tags=["products"])
 MGR = allow("manager")
+# supplier name: the preferred mapping first, otherwise the supplier on the stock record
+SUPPLIER = """COALESCE(
+    (SELECT su.supplier_name FROM supplier_products sp JOIN suppliers su ON su.supplier_id = sp.supplier_id
+      WHERE sp.product_id = p.product_id ORDER BY sp.is_preferred DESC, sp.supplier_id LIMIT 1),
+    (SELECT su.supplier_name FROM suppliers su WHERE su.supplier_id = s.supplier_id)) AS supplier"""
 
 @router.get("")
 def list_products(q: str | None = None, category: str | None = None, active: int | None = None,
@@ -15,15 +20,15 @@ def list_products(q: str | None = None, category: str | None = None, active: int
                   conn=Depends(get_conn), _=Depends(current_user)):
     w, p = ["1=1"], {}
     if q:
-        w.append("(p.product_name LIKE :q OR p.sku LIKE :q OR CAST(p.product_id AS CHAR) = :qid)"); p["q"] = f"%{q}%"; p["qid"] = q
+        w.append("(p.product_name LIKE :q OR p.sku LIKE :q OR p.category LIKE :q OR CAST(p.product_id AS CHAR) = :qid)"); p["q"] = f"%{q}%"; p["qid"] = q
     if category: w.append("p.category = :c"); p["c"] = category
     if active is not None: w.append("p.is_active = :a"); p["a"] = active
     frm = "products p LEFT JOIN product_stock s ON s.product_id = p.product_id WHERE " + " AND ".join(w)
-    return page(conn, "p.*, s.on_hand, s.reserved", frm, p, "p.product_id", limit, offset)
+    return page(conn, f"p.*, s.on_hand, s.reserved, {SUPPLIER}", frm, p, "p.product_id", limit, offset)
 
 @router.get("/{product_id}")
 def get_product(product_id: int, conn=Depends(get_conn), _=Depends(current_user)):
-    r = one(conn, """SELECT p.*, s.on_hand, s.reserved, s.reorder_point FROM products p
+    r = one(conn, f"""SELECT p.*, s.on_hand, s.reserved, s.reorder_point, {SUPPLIER} FROM products p
                      LEFT JOIN product_stock s ON s.product_id = p.product_id WHERE p.product_id=:i""", i=product_id)
     if not r: raise HTTPException(404, "Product not found")
     return r

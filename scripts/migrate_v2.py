@@ -37,6 +37,9 @@ def main():
         add("returns", "return_status", "VARCHAR(20) NULL")
         add("returns", "disposition", "VARCHAR(20) NULL")
         add("returns", "employee_id", "INT NULL")
+        add("promotions", "is_active", "TINYINT NOT NULL DEFAULT 1")
+        # returns imported from the dataset have no status: they are finished history (the app always sets one)
+        c.exec_driver_sql("UPDATE returns SET return_status='refunded' WHERE return_status IS NULL OR return_status=''")
         # ---- suppliers / purchasing
         add("suppliers", "phone", "VARCHAR(30) NULL")
         add("suppliers", "address", "VARCHAR(200) NULL")

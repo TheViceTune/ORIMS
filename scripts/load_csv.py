@@ -10,7 +10,7 @@ import pandas as pd
 from sqlalchemy import create_engine, text
 
 sys.path.insert(0, os.path.dirname(__file__))
-import create_routines, migrate_v2
+import create_routines, migrate_v2, seed_synthetic
 create_routines.main()
 migrate_v2.main()                      # make sure v2 tables/columns exist
 
@@ -121,7 +121,8 @@ with eng.begin() as c:
                    IF(order_status IN ('delivered','returned'), 'delivered', 'shipped')
             FROM orders WHERE order_status IN ('shipped','delivered','returned')"""))
         print("[shipments] no shipments.csv: generated placeholder shipments from orders (ship = order date + 1 day, delivered = + 4 days)")
-migrate_v2.main()                      # second pass: sku, categories, supplier mappings, contracts
+migrate_v2.main()                      # second pass: sku, categories, supplier mappings, contracts, return status
+seed_synthetic.main()                  # demo names / phones / e-mails where the dataset has none
 
 print("\n=== Row counts ===")
 with eng.connect() as c:

@@ -39,6 +39,7 @@ def _hist(conn, oid, status, uid):
 def _discount(conn, promo_id, category, price, qty):
     p = one(conn, "SELECT * FROM promotions WHERE promo_id=:i", i=promo_id)
     if not p: raise HTTPException(404, f"Promotion {promo_id} not found")
+    if not p["is_active"]: raise HTTPException(422, f"Promotion {promo_id} is deactivated")
     if not (p["start_date"] <= date.today() <= p["end_date"]):
         raise HTTPException(422, f"Promotion {promo_id} is not active today")
     if p["applicable_category"] and p["applicable_category"] != category:

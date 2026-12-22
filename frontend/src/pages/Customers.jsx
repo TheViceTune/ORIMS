@@ -48,7 +48,7 @@ export default function Customers() {
   const { user } = useOutletContext();
   const canEdit = hasRole(user, "sales", "manager");
   const [f, setF] = useState({});
-  const list = useList("/customers", f);
+  const list = useList("/customers", { ...f, active: 1 });
   const [form, setForm] = useState(null); // {} = add, customer = edit
   const [del, setDel] = useState(null);
   const [history, setHistory] = useState(null);

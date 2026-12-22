@@ -1,12 +1,6 @@
 import { useState } from "react";
-import { post, put } from "../api.js";
+import { post, put, patch } from "../api.js";
 import { Pager, Form, Msg, useMsg, useList, useGet } from "../ui.jsx";
-
-const day = (n) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return d.toLocaleDateString("en-CA"); // YYYY-MM-DD
-};
 
 const CSS = `
 .m-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 100; }
@@ -44,18 +38,9 @@ export default function Promotions() {
   };
   const toggle = async (r) => {
     setMenu(null);
-    let { start_date, end_date } = r;
-    if (r.is_active_now) {
-      end_date = day(-1);
-      if (start_date > end_date) start_date = end_date;
-    } else {
-      if (start_date > day(0)) start_date = day(0);
-      if (end_date < day(0)) end_date = day(30);
-    }
-    if (!window.confirm(`${r.is_active_now ? "Deactivate" : "Activate"} ${r.promo_name}? Dates will be ${start_date} to ${end_date}.`)) return;
-    const { promo_name, promo_type, discount_value, applicable_category } = r;
+    if (!window.confirm(`${r.is_active ? "Deactivate" : "Activate"} ${r.promo_name}? Its dates stay the same.`)) return;
     try {
-      await put(`/promotions/${r.promo_id}`, { promo_name, promo_type, discount_value, applicable_category, start_date, end_date });
+      await patch(`/promotions/${r.promo_id}/active?active=${r.is_active ? 0 : 1}`);
       ok("Promotion updated");
       list.reload();
     } catch (e) { fail(e); }
@@ -112,7 +97,7 @@ export default function Promotions() {
                   {menu === r.promo_id && (
                     <div className="menu">
                       <button onClick={() => { setEdit(r); setMenu(null); }}>Edit</button>
-                      <button onClick={() => toggle(r)}>{r.is_active_now ? "Deactivate" : "Activate"}</button>
+                      <button onClick={() => toggle(r)}>{r.is_active ? "Deactivate" : "Activate"}</button>
                     </div>
                   )}
                 </td>

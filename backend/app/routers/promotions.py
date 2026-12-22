@@ -10,14 +10,15 @@ from ..security import current_user, allow
 
 router = APIRouter(prefix="/promotions", tags=["promotions"])
 MGR = allow("manager")
+LIVE = "is_active = 1 AND CURDATE() BETWEEN start_date AND end_date"     # switched on AND inside its dates
 
 @router.get("")
 def list_promos(active: int | None = None, q: str | None = None, limit: int = Query(25, le=200), offset: int = 0,
                 conn=Depends(get_conn), _=Depends(current_user)):
     w, p = ["1=1"], {}
-    if active: w.append("CURDATE() BETWEEN start_date AND end_date")
+    if active: w.append(LIVE)
     if q: w.append("promo_name LIKE :q"); p["q"] = f"%{q}%"
-    return page(conn, "*, (CURDATE() BETWEEN start_date AND end_date) AS is_active_now",
+    return page(conn, f"*, ({LIVE}) AS is_active_now",
                 "promotions WHERE " + " AND ".join(w), p, "promo_id DESC", limit, offset)
 
 class PromoIn(BaseModel):
@@ -48,4 +49,13 @@ def update(pid: str, b: PromoIn, conn=Depends(get_conn), user=Depends(MGR)):
         start_date=:start_date, end_date=:end_date, applicable_category=:applicable_category WHERE promo_id=:_id"""),
         {**b.model_dump(), "_id": pid})
     audit(conn, user, "UPDATE_PROMO", "promotions", pid, old=old, new=b.model_dump(mode="json"))
+    return {"ok": True}
+
+@router.patch("/{pid}/active")
+def set_active(pid: str, active: int = Query(ge=0, le=1), conn=Depends(get_conn), user=Depends(MGR)):
+    """Switch a promotion on or off without touching its dates."""
+    old = one(conn, "SELECT is_active FROM promotions WHERE promo_id=:i", i=pid)
+    if not old: raise HTTPException(404, "Promotion not found")
+    conn.execute(text("UPDATE promotions SET is_active=:a WHERE promo_id=:i"), {"a": active, "i": pid})
+    audit(conn, user, "SET_ACTIVE", "promotions", pid, old=old, new={"is_active": active})
     return {"ok": True}

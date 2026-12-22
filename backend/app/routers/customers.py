@@ -9,11 +9,12 @@ router = APIRouter(tags=["customers"])
 SALES = allow("sales", "manager")
 
 @router.get("/customers")
-def list_customers(q: str | None = None, limit: int = Query(25, le=200), offset: int = 0,
+def list_customers(q: str | None = None, active: int | None = None, limit: int = Query(25, le=200), offset: int = 0,
                    conn=Depends(get_conn), _=Depends(current_user)):
     w, p = ["1=1"], {}
     if q:
         w.append("(CAST(customer_id AS CHAR)=:qid OR full_name LIKE :q OR email LIKE :q OR phone LIKE :q)"); p.update(q=f"%{q}%", qid=q)
+    if active is not None: w.append("is_active=:a"); p["a"] = active
     return page(conn, "c.*", "customers c WHERE " + " AND ".join(w), p, "c.customer_id DESC", limit, offset)
 
 @router.get("/customers/{cid}")

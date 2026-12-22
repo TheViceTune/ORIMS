@@ -1,3 +1,4 @@
+from datetime import date
 from fastapi import APIRouter, Depends, Query
 from ..db import get_conn, rows, one, scalar
 from ..security import current_user, allow
@@ -13,8 +14,21 @@ def dashboard(conn=Depends(get_conn), _=Depends(current_user)):
     rev = scalar(conn, """SELECT COALESCE(SUM(oi.quantity*oi.unit_price),0) FROM orders o JOIN order_items oi ON oi.order_id=o.order_id
         WHERE o.order_status<>'cancelled' AND o.order_date > DATE_SUB(:a, INTERVAL 30 DAY)""", a=a)
     n = scalar(conn, "SELECT COUNT(*) FROM orders WHERE order_status<>'cancelled' AND order_date > DATE_SUB(:a, INTERVAL 30 DAY)", a=a)
+    # the 30 days before that window, so the UI can show a % change
+    prev = one(conn, """SELECT COALESCE(SUM(oi.quantity*oi.unit_price),0) AS revenue, COUNT(DISTINCT o.order_id) AS orders
+        FROM orders o LEFT JOIN order_items oi ON oi.order_id=o.order_id
+        WHERE o.order_status<>'cancelled' AND o.order_date > DATE_SUB(:a, INTERVAL 60 DAY)
+          AND o.order_date <= DATE_SUB(:a, INTERVAL 30 DAY)""", a=a)
+    # 12 calendar months ending with the month of `a`, oldest first; months without sales are 0
+    months = [divmod(a.year * 12 + a.month - 1 - i, 12) for i in range(11, -1, -1)]
+    months = [date(y, m + 1, 1) for y, m in months]
+    by_month = {r["ym"]: r["revenue"] for r in rows(conn, """SELECT DATE_FORMAT(o.order_date, '%Y-%m') AS ym,
+          SUM(oi.quantity*oi.unit_price) AS revenue FROM orders o JOIN order_items oi ON oi.order_id=o.order_id
+        WHERE o.order_status<>'cancelled' AND o.order_date >= :s AND o.order_date <= :a GROUP BY ym""", s=months[0], a=a)}
     return {
         "as_of": a, "revenue_30d": rev, "orders_30d": n,
+        "revenue_prev_30d": prev["revenue"], "orders_prev_30d": prev["orders"],
+        "monthly_revenue": [{"month": m.strftime("%b"), "revenue": by_month.get(m.strftime("%Y-%m"), 0)} for m in months],
         "open_orders": scalar(conn, "SELECT COUNT(*) FROM orders WHERE order_status IN ('created','paid')"),
         "pending_returns": scalar(conn, "SELECT COUNT(*) FROM returns WHERE return_status='requested'"),
         "low_stock_count": scalar(conn, "SELECT COUNT(*) FROM v_low_stock"),
