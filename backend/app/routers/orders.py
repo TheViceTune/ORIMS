@@ -160,6 +160,43 @@ class StatusIn(BaseModel):
     tracking_number: str | None = None
     shipping_fee: Decimal | None = None
 
+class OrderPatch(BaseModel):
+    status: str | None = None                  # moves the order along its lifecycle (same rules as PATCH /{id}/status)
+    carrier: str | None = None                 # used when status = shipped
+    tracking_number: str | None = None
+    shipping_fee: Decimal | None = Field(None, ge=0)
+    zip: int | None = None                     # delivery postal code
+    payment_method: str | None = None
+    device_type: str | None = None
+    order_source: str | None = None
+
+INFO_FIELDS = ("zip", "payment_method", "device_type", "order_source")
+
+@router.put("/{order_id}")
+@router.patch("/{order_id}")
+def update_order(order_id: int, b: OrderPatch, conn=Depends(get_conn), user=Depends(OPS)):
+    """Edit order details (only while it is created or paid) and/or change its status, in one transaction."""
+    d = b.model_dump(exclude_unset=True)
+    status = d.pop("status", None)
+    ship = {k: d.pop(k, None) for k in ("carrier", "tracking_number", "shipping_fee")}
+    info = {k: d[k] for k in INFO_FIELDS if k in d}
+    if not info and status is None: raise HTTPException(422, "Nothing to update")
+    o = one(conn, "SELECT * FROM orders WHERE order_id=:o FOR UPDATE", o=order_id)
+    if not o: raise HTTPException(404, "Order not found")
+    if info:
+        if user["role"] not in ("admin", "sales", "manager"): raise HTTPException(403, "Insufficient permissions")
+        if o["order_status"] not in ("created", "paid"):
+            raise HTTPException(409, f"Order details can only be edited before shipping (order is '{o['order_status']}')")
+        if "zip" in info and (info["zip"] is None or not one(conn, "SELECT 1 AS x FROM geography WHERE zip=:z", z=info["zip"])):
+            raise HTTPException(422, "ZIP code does not exist in geography")
+        conn.execute(text("UPDATE orders SET " + ", ".join(f"{k}=:{k}" for k in info) + " WHERE order_id=:_id"), {**info, "_id": order_id})
+        if "payment_method" in info:
+            conn.execute(text("UPDATE payments SET payment_method=:m WHERE order_id=:o AND payment_status='pending'"), {"m": info["payment_method"], "o": order_id})
+        audit(conn, user, "UPDATE_ORDER", "orders", order_id, old={k: o[k] for k in info}, new=info)
+    if status is not None:
+        transition(conn, order_id, status, user, {**ship, "status": status})
+    return {"order_id": order_id, "order_status": scalar(conn, "SELECT order_status FROM orders WHERE order_id=:o", o=order_id)}
+
 @router.patch("/{order_id}/status")
 def set_status(order_id: int, b: StatusIn, conn=Depends(get_conn), user=Depends(OPS)):
     return transition(conn, order_id, b.status, user, b.model_dump())

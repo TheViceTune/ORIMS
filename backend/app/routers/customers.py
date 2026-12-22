@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from ..db import get_conn, rows, one, page, audit
@@ -43,6 +43,37 @@ def create_customer(b: CustIn, conn=Depends(get_conn), user=Depends(SALES)):
         raise HTTPException(422, "ZIP code does not exist in geography")
     audit(conn, user, "CREATE_CUSTOMER", "customers", r.lastrowid, new=b.model_dump())
     return {"customer_id": r.lastrowid}
+
+class CustPatch(BaseModel):
+    full_name: str | None = Field(None, min_length=1)
+    phone: str | None = None
+    email: str | None = None
+    zip: int | None = None
+    gender: str | None = None
+    age_group: str | None = None
+    acquisition_channel: str | None = None
+    is_active: int | None = Field(None, ge=0, le=1)
+    version: int | None = None            # the version the editor loaded; if it is stale the update is refused
+
+@router.put("/customers/{cid}")
+@router.patch("/customers/{cid}")
+def update_customer(cid: int, b: CustPatch, conn=Depends(get_conn), user=Depends(SALES)):
+    f = b.model_dump(exclude_unset=True)
+    ver = f.pop("version", None)
+    if not f: raise HTTPException(422, "Nothing to update")
+    if "zip" in f and f["zip"] is None: raise HTTPException(422, "zip cannot be empty")
+    old = one(conn, "SELECT * FROM customers WHERE customer_id=:i", i=cid)
+    if not old: raise HTTPException(404, "Customer not found")
+    sets = ", ".join([f"{k}=:{k}" for k in f] + ["version = version + 1"])      # keys come from the Pydantic model
+    try:
+        r = conn.execute(text(f"UPDATE customers SET {sets} WHERE customer_id=:_id AND (:ver IS NULL OR version=:ver)"),
+                         {**f, "_id": cid, "ver": ver})
+    except DBAPIError:
+        raise HTTPException(422, "ZIP code does not exist in geography")
+    if r.rowcount == 0:
+        raise HTTPException(409, "This customer was changed by someone else. Close the form, reload, and try again.")
+    audit(conn, user, "UPDATE_CUSTOMER", "customers", cid, old={k: old[k] for k in f}, new=f)
+    return {"ok": True}
 
 @router.patch("/customers/{cid}/active")
 def set_active(cid: int, active: int, conn=Depends(get_conn), user=Depends(SALES)):

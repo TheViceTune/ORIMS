@@ -24,7 +24,8 @@ def main():
         c.exec_driver_sql("UPDATE products SET sku = CONCAT('SKU-', LPAD(product_id, 6, '0')) WHERE sku IS NULL")
         # ---- customers
         for col, ddl in [("full_name", "VARCHAR(120) NULL"), ("phone", "VARCHAR(30) NULL"),
-                         ("email", "VARCHAR(120) NULL"), ("is_active", "TINYINT NOT NULL DEFAULT 1")]:
+                         ("email", "VARCHAR(120) NULL"), ("is_active", "TINYINT NOT NULL DEFAULT 1"),
+                         ("version", "INT NOT NULL DEFAULT 1")]:
             add("customers", col, ddl)
         # ---- orders / payments / shipments / returns
         add("orders", "employee_id", "INT NULL")

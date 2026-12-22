@@ -47,6 +47,7 @@ class SupPatch(BaseModel):
     is_active: int | None = Field(None, ge=0, le=1)
     version: int | None = None            # the version the editor loaded; if it is stale the update is refused
 
+@router.put("/suppliers/{sid}")
 @router.patch("/suppliers/{sid}")
 def update_supplier(sid: int, b: SupPatch, conn=Depends(get_conn), user=Depends(MGR)):
     f = b.model_dump(exclude_unset=True)
