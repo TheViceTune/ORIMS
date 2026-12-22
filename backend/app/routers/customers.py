@@ -15,7 +15,12 @@ def list_customers(q: str | None = None, active: int | None = None, limit: int =
     if q:
         w.append("(CAST(customer_id AS CHAR)=:qid OR full_name LIKE :q OR email LIKE :q OR phone LIKE :q)"); p.update(q=f"%{q}%", qid=q)
     if active is not None: w.append("is_active=:a"); p["a"] = active
-    return page(conn, "c.*", "customers c WHERE " + " AND ".join(w), p, "c.customer_id DESC", limit, offset)
+    cols = """c.*,
+        (SELECT COUNT(*) FROM orders o WHERE o.customer_id=c.customer_id AND o.order_status<>'cancelled') AS total_orders,
+        (SELECT COALESCE(SUM(oi.quantity*oi.unit_price),0) FROM orders o JOIN order_items oi ON oi.order_id=o.order_id
+          WHERE o.customer_id=c.customer_id AND o.order_status<>'cancelled') AS total_spent,
+        (SELECT MAX(o.order_date) FROM orders o WHERE o.customer_id=c.customer_id AND o.order_status<>'cancelled') AS last_purchase"""
+    return page(conn, cols, "customers c WHERE " + " AND ".join(w), p, "c.customer_id DESC", limit, offset)
 
 @router.get("/customers/{cid}")
 def get_customer(cid: int, conn=Depends(get_conn), _=Depends(current_user)):

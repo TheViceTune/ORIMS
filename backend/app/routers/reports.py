@@ -25,7 +25,19 @@ def dashboard(conn=Depends(get_conn), _=Depends(current_user)):
     by_month = {r["ym"]: r["revenue"] for r in rows(conn, """SELECT DATE_FORMAT(o.order_date, '%Y-%m') AS ym,
           SUM(oi.quantity*oi.unit_price) AS revenue FROM orders o JOIN order_items oi ON oi.order_id=o.order_id
         WHERE o.order_status<>'cancelled' AND o.order_date >= :s AND o.order_date <= :a GROUP BY ym""", s=months[0], a=a)}
+    change = lambda now, before: round((float(now) - float(before)) * 100 / float(before), 1) if before else None
     return {
+        "total_revenue": scalar(conn, """SELECT COALESCE(SUM(oi.quantity*oi.unit_price),0) FROM orders o
+            JOIN order_items oi ON oi.order_id=o.order_id WHERE o.order_status<>'cancelled'"""),
+        "total_products": scalar(conn, "SELECT COUNT(*) FROM products WHERE is_active=1"),
+        "total_customers": scalar(conn, "SELECT COUNT(*) FROM customers WHERE is_active=1"),
+        "total_orders": scalar(conn, "SELECT COUNT(*) FROM orders WHERE order_status<>'cancelled'"),
+        "revenue_change_pct": change(rev, prev["revenue"]),     # null when the previous period had nothing
+        "orders_change_pct": change(n, prev["orders"]),
+        "recent_orders": rows(conn, """SELECT o.order_id, o.order_date, o.customer_id, c.full_name, o.order_status,
+              (SELECT COALESCE(SUM(quantity*unit_price),0) FROM order_items WHERE order_id=o.order_id) AS total
+            FROM orders o LEFT JOIN customers c ON c.customer_id=o.customer_id
+            ORDER BY o.order_date DESC, o.order_id DESC LIMIT 10"""),
         "as_of": a, "revenue_30d": rev, "orders_30d": n,
         "revenue_prev_30d": prev["revenue"], "orders_prev_30d": prev["orders"],
         "monthly_revenue": [{"month": m.strftime("%b"), "revenue": by_month.get(m.strftime("%Y-%m"), 0)} for m in months],
@@ -75,3 +87,30 @@ def inventory_value(conn=Depends(get_conn), _=Depends(MGR)):
 @router.get("/days-of-supply")
 def days_of_supply(limit: int = Query(25, le=500), conn=Depends(get_conn), _=Depends(MGR)):
     return rows(conn, """SELECT * FROM v_days_of_supply WHERE days_of_supply IS NOT NULL ORDER BY days_of_supply LIMIT :l""", l=limit)
+
+@router.get("/top-customers")
+def top_customers(limit: int = Query(10, ge=1, le=100), conn=Depends(get_conn), _=Depends(MGR)):
+    return rows(conn, """SELECT c.customer_id, c.full_name, COUNT(DISTINCT o.order_id) AS total_orders,
+          SUM(oi.quantity*oi.unit_price) AS total_spent, MAX(o.order_date) AS last_purchase
+        FROM customers c JOIN orders o ON o.customer_id=c.customer_id JOIN order_items oi ON oi.order_id=o.order_id
+        WHERE o.order_status<>'cancelled'
+        GROUP BY c.customer_id, c.full_name ORDER BY total_spent DESC, c.customer_id LIMIT :l""", l=limit)
+
+@router.get("/by-supplier")
+def by_supplier(conn=Depends(get_conn), _=Depends(MGR)):
+    """Each product counts once, under its preferred supplier, so totals are not doubled."""
+    return rows(conn, """WITH main AS (
+          SELECT s.product_id, s.on_hand, s.reserved, COALESCE((SELECT sp.supplier_id FROM supplier_products sp
+              WHERE sp.product_id=s.product_id ORDER BY sp.is_preferred DESC, sp.supplier_id LIMIT 1), s.supplier_id) AS supplier_id
+          FROM product_stock s),
+        sold AS (
+          SELECT oi.product_id, SUM(oi.quantity) AS units, SUM(oi.quantity*oi.unit_price) AS revenue
+          FROM order_items oi JOIN orders o ON o.order_id=oi.order_id
+          WHERE o.order_status<>'cancelled' GROUP BY oi.product_id)
+        SELECT su.supplier_id, su.supplier_name, COUNT(m.product_id) AS products_supplied,
+          COALESCE(SUM(m.on_hand),0) AS on_hand, COALESCE(SUM(m.reserved),0) AS reserved,
+          COALESCE(SUM(sold.units),0) AS units_sold, COALESCE(SUM(sold.revenue),0) AS revenue,
+          (SELECT COALESCE(SUM(i.qty_received),0) FROM purchase_order_items i JOIN purchase_orders po ON po.po_id=i.po_id
+            WHERE po.supplier_id=su.supplier_id) AS units_received
+        FROM suppliers su LEFT JOIN main m ON m.supplier_id=su.supplier_id LEFT JOIN sold ON sold.product_id=m.product_id
+        GROUP BY su.supplier_id, su.supplier_name ORDER BY revenue DESC, su.supplier_id""")

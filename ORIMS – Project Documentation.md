@@ -225,6 +225,9 @@ Standard master records are created and maintained through dedicated API endpoin
 - `GET /products` searches by category too; product responses include `supplier`.
 - `GET /customers?active=1` returns only active customers, with correct page totals.
 - `PATCH /promotions/{id}/active?active=0|1` switches a promotion on or off without changing its dates.
+- The dashboard also returns all-time totals, % change against the previous 30 days and the 10 latest orders.
+- `GET /reports/top-customers` and `GET /reports/by-supplier` give totals per customer and per supplier; `GET /customers` includes `total_orders`, `total_spent`, `last_purchase`.
+- A cancelled order cannot be re-activated; ordering again creates a new order.
 - `scripts/migrate_v2.py` adds `promotions.is_active` and marks imported returns with no status as `refunded`. Run it on existing databases.
 - `scripts/seed_synthetic.py` fills empty customer and supplier contact fields with demo data.
 
