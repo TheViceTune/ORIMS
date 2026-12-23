@@ -253,6 +253,17 @@ Standard master records are created and maintained through dedicated API endpoin
 
 Shared pieces: `api.js` (adds the token, handles errors), `ui.jsx` (tables, pager, filters, generic form), `perms.js` (which roles see which screen). Hiding a button or menu item is only a convenience; the API enforces every rule.
 
+### Screens in the merged frontend
+
+This replaces older screen descriptions in section 7 where they differ.
+
+- Menu: Dashboard, Products, Customers, Orders, Returns, Promotions, Suppliers.
+- Dashboard: totals, monthly revenue, recent orders, low stock, expiring contracts. A recent order opens in Orders.
+- Customers > View orders: a row opens that order (`/orders?view=ID`).
+- Orders: customer and product names open their details. Returns: order and product open their details.
+- Only managers can add, edit or delete products.
+- The API container runs `migrate_v2.py` and `seed_synthetic.py` on every start (demo contacts and 12 extra suppliers).
+
 ## 8. Setup and operation
 
 1. Requirements: Docker Desktop and Node.js.

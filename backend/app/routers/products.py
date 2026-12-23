@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from ..db import get_conn, one, page, audit
+from ..db import get_conn, one, page, audit, plain_id
 from ..security import current_user, allow
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -20,7 +20,7 @@ def list_products(q: str | None = None, category: str | None = None, active: int
                   conn=Depends(get_conn), _=Depends(current_user)):
     w, p = ["1=1"], {}
     if q:
-        w.append("(p.product_name LIKE :q OR p.sku LIKE :q OR p.category LIKE :q OR CAST(p.product_id AS CHAR) = :qid)"); p["q"] = f"%{q}%"; p["qid"] = q
+        w.append("(p.product_name LIKE :q OR p.sku LIKE :q OR p.category LIKE :q OR CAST(p.product_id AS CHAR) = :qid)"); p["q"] = f"%{q}%"; p["qid"] = plain_id(q, "P")
     if category: w.append("p.category = :c"); p["c"] = category
     if active is not None: w.append("p.is_active = :a"); p["a"] = active
     frm = "products p LEFT JOIN product_stock s ON s.product_id = p.product_id WHERE " + " AND ".join(w)

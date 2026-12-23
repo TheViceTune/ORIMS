@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import { hasRole } from "../perms.js";
 import { useGet, money, Msg } from "../ui.jsx";
 import { post, patch } from "../api.js";
 
@@ -34,7 +36,7 @@ const CSS = `
 .del .btns button.yes { background: #dc2626; border-color: #dc2626; color: #fff; }
 `;
 
-function ProductModal({ product, onClose }) {
+function ProductModal({ product, onClose, canEdit }) {
   const p = product.product_id ? product : null;
 
   const save = async (e) => {
@@ -56,7 +58,7 @@ function ProductModal({ product, onClose }) {
   const field = (label, name, props = {}, full = false) => (
     <label className={full ? "full" : ""}>
       {label}
-      <input name={name} defaultValue={p?.[name] ?? ""} {...props} />
+      <input name={name} defaultValue={p?.[name] ?? ""} readOnly={!canEdit} {...props} />
     </label>
   );
   const num = { type: "number", step: "0.01", min: "0.01", required: true };
@@ -76,7 +78,7 @@ function ProductModal({ product, onClose }) {
           {field("Quantity", p ? "on_hand" : "initial_stock", { type: "number", min: "0" })}
           {field("Size", "size")}
           {field("Color", "color")}
-          <button type="submit" className="save full">{p ? "Save changes" : "Add Product"}</button>
+          {canEdit && <button type="submit" className="save full">{p ? "Save changes" : "Add Product"}</button>}
         </form>
       </div>
     </div>
@@ -115,6 +117,8 @@ function DeleteModal({ product, onClose }) {
 }
 
 export default function Products() {
+  const { user } = useOutletContext();
+  const canEdit = hasRole(user, "manager");
   const [q, setQ] = useState("");
   const [offset, setOffset] = useState(0);
   const [editing, setEditing] = useState(null);
@@ -145,10 +149,10 @@ export default function Products() {
       <style>{CSS}</style>
       <div className="p-actions">
         <button onClick={exportCsv}>Export</button>
-        <button className="dark" onClick={() => setEditing({})}>+ Add Product</button>
+        {canEdit && <button className="dark" onClick={() => setEditing({})}>+ Add Product</button>}
       </div>
 
-      {editing && <ProductModal product={editing} onClose={() => setEditing(null)} />}
+      {editing && <ProductModal canEdit={canEdit} product={editing} onClose={() => setEditing(null)} />}
       {deleting && <DeleteModal product={deleting} onClose={() => setDeleting(null)} />}
       {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
 
@@ -187,7 +191,7 @@ export default function Products() {
                   {menu === r.product_id && (
                     <div className="menu">
                       <button onClick={() => { setEditing(r); setMenu(null); }}>View Details</button>
-                      <button className="red" onClick={() => { setDeleting(r); setMenu(null); }}>Delete</button>
+                      {canEdit && <button className="red" onClick={() => { setDeleting(r); setMenu(null); }}>Delete</button>}
                     </div>
                   )}
                 </td>

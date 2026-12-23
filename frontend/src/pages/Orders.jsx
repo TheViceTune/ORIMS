@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { get, post, patch } from "../api.js";
 import { Table, Pager, Form, Msg, useMsg, useList, Tag, money } from "../ui.jsx";
 import { hasRole } from "../perms.js";
@@ -56,6 +56,12 @@ export default function Orders() {
   const [m, ok, fail] = useMsg();
   const canDelete = del && ["created", "paid"].includes(del.order_status);
 
+  const [query, setQuery] = useSearchParams();
+  useEffect(() => {
+    const id = query.get("view");
+    if (id) { load(id); setQuery({}, { replace: true }); }
+  }, []);
+
   const filter = (k, v) => {
     const n = { ...f, [k]: v };
     if (!v) delete n[k];
@@ -75,7 +81,7 @@ export default function Orders() {
     setMenu(null);
     try {
       const c = await get(`/customers/${id}`);
-      setInfo({ title: c.full_name || `Customer #${id}`, data: [["ID", c.customer_id], ["Email", c.email], ["Phone", c.phone], ["ZIP", c.zip], ["Total orders", c.orders?.length]] });
+      setInfo({ title: c.full_name || `Customer #${id}`, data: [["ID", c.customer_id], ["Email", c.email], ["Phone", c.phone], ["ZIP", c.zip], ["Total orders", c.total_orders]] });
     } catch (e) { alert(e.message); }
   };
   const showProduct = async (id) => {

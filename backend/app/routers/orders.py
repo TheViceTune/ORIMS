@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text, bindparam
-from ..db import get_conn, rows, one, page, scalar, audit
+from ..db import get_conn, rows, one, page, scalar, audit, plain_id
 from ..ids import next_id
 from ..security import current_user, allow
 
@@ -60,7 +60,7 @@ def list_orders(status: str | None = None, customer_id: int | None = None, date_
     if customer_id: w.append("o.customer_id=:c"); p["c"] = customer_id
     if date_from: w.append("o.order_date>=:df"); p["df"] = date_from
     if date_to: w.append("o.order_date<=:dt"); p["dt"] = date_to
-    if q: w.append("CAST(o.order_id AS CHAR)=:q"); p["q"] = q
+    if q: w.append("CAST(o.order_id AS CHAR)=:q"); p["q"] = plain_id(q, "ORD-")
     cols = """o.order_id, o.order_date, o.customer_id, c.full_name, o.order_status, o.payment_method,
               (SELECT COALESCE(SUM(quantity*unit_price),0) FROM order_items WHERE order_id=o.order_id) AS total"""
     return page(conn, cols, "orders o LEFT JOIN customers c ON c.customer_id=o.customer_id WHERE " + " AND ".join(w),

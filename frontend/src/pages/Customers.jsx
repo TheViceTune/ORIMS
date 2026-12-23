@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useNavigate } from "react-router-dom";
 import { get, post, patch } from "../api.js";
 import { Table, Pager, useList, Tag, money } from "../ui.jsx";
 import { hasRole } from "../perms.js";
@@ -46,6 +46,7 @@ function Modal({ title, onClose, children }) {
 
 export default function Customers() {
   const { user } = useOutletContext();
+  const navigate = useNavigate();
   const canEdit = hasRole(user, "sales", "manager");
   const [f, setF] = useState({});
   const list = useList("/customers", { ...f, active: 1 });
@@ -113,7 +114,7 @@ export default function Customers() {
 
       {history && (
         <Modal title={`Orders of ${history.full_name || cid(history.customer_id)}`} onClose={() => setHistory(null)}>
-          <Table rows={history.orders} empty="No orders" cols={[{ k: "order_id", h: "Order" }, { k: "order_date", h: "Date" },
+          <Table rows={history.orders} empty="No orders" onRow={(o) => navigate(`/orders?view=${o.order_id}`)} cols={[{ k: "order_id", h: "Order" }, { k: "order_date", h: "Date" },
             { k: "order_status", h: "Status", r: (r) => <Tag v={r.order_status} /> }, { k: "total", h: "Total", r: (r) => money(r.total) }]} />
         </Modal>
       )}

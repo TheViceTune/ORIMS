@@ -1,4 +1,5 @@
 import json
+import re
 from sqlalchemy import create_engine, text
 from .config import settings
 
@@ -19,6 +20,11 @@ def one(conn, sql, **p):
 
 def scalar(conn, sql, **p):
     return conn.execute(text(sql), p).scalar()
+
+def plain_id(q, prefix):
+    """'ORD-0007' / 'C0007' / '7' -> '7', so people can search with the code they see on screen."""
+    m = re.fullmatch(rf"(?:{prefix})?0*(\d+)", q.strip(), re.IGNORECASE)
+    return m.group(1) if m else q
 
 def page(conn, cols, frm, params, order, limit, offset):
     """Paginated list: returns {"rows": [...], "total": N}. `frm` may include JOINs and a WHERE."""

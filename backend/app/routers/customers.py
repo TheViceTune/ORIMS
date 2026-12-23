@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from ..db import get_conn, rows, one, page, audit
+from ..db import get_conn, rows, one, page, audit, plain_id
 from ..security import current_user, allow
 
 router = APIRouter(tags=["customers"])
@@ -13,7 +13,7 @@ def list_customers(q: str | None = None, active: int | None = None, limit: int =
                    conn=Depends(get_conn), _=Depends(current_user)):
     w, p = ["1=1"], {}
     if q:
-        w.append("(CAST(customer_id AS CHAR)=:qid OR full_name LIKE :q OR email LIKE :q OR phone LIKE :q)"); p.update(q=f"%{q}%", qid=q)
+        w.append("(CAST(customer_id AS CHAR)=:qid OR full_name LIKE :q OR email LIKE :q OR phone LIKE :q)"); p.update(q=f"%{q}%", qid=plain_id(q, "C"))
     if active is not None: w.append("is_active=:a"); p["a"] = active
     cols = """c.*,
         (SELECT COUNT(*) FROM orders o WHERE o.customer_id=c.customer_id AND o.order_status<>'cancelled') AS total_orders,
@@ -29,6 +29,7 @@ def get_customer(cid: int, conn=Depends(get_conn), _=Depends(current_user)):
     c["orders"] = rows(conn, """SELECT o.order_id, o.order_date, o.order_status,
         (SELECT COALESCE(SUM(quantity*unit_price),0) FROM order_items WHERE order_id=o.order_id) AS total
         FROM orders o WHERE o.customer_id=:i ORDER BY o.order_id DESC LIMIT 50""", i=cid)
+    c["total_orders"] = one(conn, "SELECT COUNT(*) AS n FROM orders WHERE customer_id=:i AND order_status<>'cancelled'", i=cid)["n"]
     return c
 
 class CustIn(BaseModel):
