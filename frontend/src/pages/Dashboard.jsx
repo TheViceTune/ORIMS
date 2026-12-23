@@ -3,6 +3,9 @@ import { Table, Bars, Tag, Msg, useGet, money } from "../ui.jsx";
 
 const change = (pct) => (pct == null ? "no earlier data" : `${pct > 0 ? "+" : ""}${pct}% vs previous 30 days`);
 
+// billions are shortened so they fit in a card; hovering shows the exact figure
+const short = (n) => (Number(n) >= 1e9 ? <span title={money(n)}>{(Number(n) / 1e9).toFixed(2)}B</span> : money(n));
+
 export default function Dashboard() {
   const { user } = useOutletContext();
   const navigate = useNavigate();
@@ -21,7 +24,7 @@ export default function Dashboard() {
       <h1>Dashboard</h1>
       <p className="muted">30-day figures count back from the latest order ({d.as_of}).</p>
       <div className="cards">
-        {card("Total revenue", money(d.total_revenue))}
+        {card("Total revenue", short(d.total_revenue))}
         {card("Revenue (30 days)", money(d.revenue_30d), change(d.revenue_change_pct))}
         {card("Orders", money(d.total_orders), null, "/orders")}
         {card("Orders (30 days)", money(d.orders_30d), change(d.orders_change_pct))}
@@ -30,7 +33,8 @@ export default function Dashboard() {
         {card("Returns to inspect", d.pending_returns, null, "/returns")}
       </div>
       <h2>Monthly revenue</h2>
-      <Bars items={d.monthly_revenue} label="month" value="revenue" />
+      <p className="muted">Latest 12 months with sales.</p>
+      <Bars items={d.monthly_revenue.map((r) => ({ ...r, label: `${r.month} ${r.year}` }))} label="label" value="revenue" />
       <h2>Recent orders</h2>
       <Table rows={d.recent_orders} onRow={(o) => navigate(`/orders?view=${o.order_id}`)} empty="No orders" cols={[
         { k: "order_id", h: "Order" }, { k: "order_date", h: "Date" },

@@ -6,7 +6,7 @@ from tests.test_api import client, login, make_user, db, pick
 def test_dashboard_has_previous_period_and_12_months():
     d = client.get("/reports/dashboard", headers=login("admin", "admin123")).json()
     assert {"revenue_prev_30d", "orders_prev_30d"} <= set(d)
-    assert len(d["monthly_revenue"]) == 12 and set(d["monthly_revenue"][0]) == {"month", "revenue"}
+    assert 0 < len(d["monthly_revenue"]) <= 12 and set(d["monthly_revenue"][0]) == {"month", "year", "revenue"}
 
 
 def test_product_search_by_category_and_supplier_name():
