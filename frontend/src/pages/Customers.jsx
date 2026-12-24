@@ -8,6 +8,8 @@ const INKS = ["#a16207", "#c2410c", "#15803d", "#be123c", "#1d4ed8", "#7e22ce"];
 const ink = (s) => INKS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % INKS.length];
 const cid = (id) => "C" + String(id).padStart(4, "0");
 
+import "../theme.css";
+
 const CSS = `
 .m-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 100; }
 .m-box { background: #fff; border-radius: 12px; width: min(520px, 92vw); max-height: 90vh; overflow: auto; }
@@ -93,9 +95,15 @@ export default function Customers() {
   return (
     <>
       <style>{CSS}</style>
-      <div className="p-actions">
-        <button onClick={exportCsv}>Export</button>
-        {canEdit && <button className="dark" onClick={() => setForm({})}>+ Add Customer</button>}
+      <div className="hero teal">
+        <div>
+          <h1>Customers</h1>
+          <span>Manage your customers and their details.</span>
+        </div>
+        <div>
+          <button onClick={exportCsv}>Export</button>
+          {canEdit && <button className="add" onClick={() => setForm({})}>+ Add Customer</button>}
+        </div>
       </div>
 
       {form && (
@@ -136,8 +144,6 @@ export default function Customers() {
       {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
 
       <div className="p-panel">
-        <h1>Customers</h1>
-        <p className="muted">Manage your customers and their details.</p>
         <input
           placeholder="Search anything..."
           onChange={(e) => setF(e.target.value ? { q: e.target.value } : {})}

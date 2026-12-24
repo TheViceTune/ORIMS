@@ -8,6 +8,8 @@ const INKS = ["#a16207", "#c2410c", "#15803d", "#be123c", "#1d4ed8", "#7e22ce"];
 const ink = (s = "?") => INKS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % INKS.length];
 const code = (id) => "S" + String(id).padStart(4, "0");
 
+import "../theme.css";
+
 const CSS = `
 .m-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 100; }
 .m-box { background: #fff; border-radius: 12px; width: min(820px, 94vw); max-height: 90vh; overflow: auto; }
@@ -77,17 +79,21 @@ export default function Suppliers() {
   return (
     <>
       <style>{CSS}</style>
-      <div className="p-actions">
-        {mgr && <button onClick={() => setImporting(true)}>Import CSV</button>}
-        <button onClick={exportCsv}>Export</button>
-        {mgr && <button className="dark" onClick={() => setEdit({})}>+ Add Supplier</button>}
+      <div className="hero blue">
+        <div>
+          <h1>Suppliers</h1>
+          <span>Manage your suppliers and their details.</span>
+        </div>
+        <div>
+          {mgr && <button onClick={() => setImporting(true)}>Import CSV</button>}
+          <button onClick={exportCsv}>Export</button>
+          {mgr && <button className="add" onClick={() => setEdit({})}>+ Add Supplier</button>}
+        </div>
       </div>
 
       {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
 
       <div className="p-panel">
-        <h1>Suppliers</h1>
-        <p className="muted">Manage your suppliers and their details.</p>
         <div className="row wrap">
           <input placeholder="Search anything..." style={{ width: 320 }} value={q} onChange={(e) => setQ(e.target.value)} />
           <label className="muted"><input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Show deleted</label>

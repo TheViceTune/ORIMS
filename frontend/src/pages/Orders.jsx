@@ -8,6 +8,8 @@ const STATUSES = ["created", "paid", "shipped", "delivered", "cancelled", "retur
 const oid = (id) => "ORD-" + String(id).padStart(4, "0");
 const emptyLine = { product_id: "", quantity: 1, promo_id: "" };
 
+import "../theme.css";
+
 const CSS = `
 .m-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 100; }
 .m-box { background: #fff; border-radius: 12px; width: min(760px, 94vw); max-height: 90vh; overflow: auto; }
@@ -118,16 +120,20 @@ export default function Orders() {
   return (
     <>
       <style>{CSS}</style>
-      <div className="p-actions">
-        <button onClick={exportCsv}>Export</button>
-        {canSell && <button className="dark" onClick={() => setOpen(true)}>+ Add Order</button>}
+      <div className="hero blue">
+        <div>
+          <h1>Orders</h1>
+          <span>Manage your orders and their details.</span>
+        </div>
+        <div>
+          <button onClick={exportCsv}>Export</button>
+          {canSell && <button className="add" onClick={() => setOpen(true)}>+ Add Order</button>}
+        </div>
       </div>
 
       {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
 
       <div className="p-panel">
-        <h1>Orders</h1>
-        <p className="muted">Manage your orders and their details.</p>
         <div className="row wrap">
           <input placeholder="Search order ID..." style={{ width: 260 }} onChange={(e) => filter("q", e.target.value)} />
           <select onChange={(e) => filter("status", e.target.value)}>

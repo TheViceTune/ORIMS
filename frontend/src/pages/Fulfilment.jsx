@@ -48,6 +48,8 @@ export function Shipments() {
   );
 }
 
+import "../theme.css";
+
 const CSS = `
 .m-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 100; }
 .m-box { background: #fff; border-radius: 12px; width: min(640px, 92vw); max-height: 90vh; overflow: auto; }
@@ -120,16 +122,20 @@ export function Returns() {
   return (
     <>
       <style>{CSS}</style>
-      <div className="p-actions">
-        <button onClick={exportCsv}>Export</button>
-        <button className="dark" onClick={() => setReg(true)}>+ Register Return</button>
+      <div className="hero blue">
+        <div>
+          <h1>Returns</h1>
+          <span>Manage returns and inspections.</span>
+        </div>
+        <div>
+          <button onClick={exportCsv}>Export</button>
+          <button className="add" onClick={() => setReg(true)}>+ Register Return</button>
+        </div>
       </div>
 
       {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
 
       <div className="p-panel">
-        <h1>Returns</h1>
-        <p className="muted">Manage returns and inspections.</p>
         <div className="row wrap">
           <input type="number" placeholder="Search order ID..." style={{ width: 280 }} onChange={(e) => filter("order_id", e.target.value)} />
           <select onChange={(e) => filter("status", e.target.value)}>

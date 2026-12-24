@@ -2,6 +2,8 @@ import { useState } from "react";
 import { post, put, patch } from "../api.js";
 import { Pager, Form, Msg, useMsg, useList, useGet } from "../ui.jsx";
 
+import "../theme.css";
+
 const CSS = `
 .m-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 100; }
 .m-box { background: #fff; border-radius: 12px; width: min(640px, 92vw); max-height: 90vh; overflow: auto; }
@@ -59,16 +61,20 @@ export default function Promotions() {
   return (
     <>
       <style>{CSS}</style>
-      <div className="p-actions">
-        <button onClick={exportCsv}>Export</button>
-        <button className="dark" onClick={() => setEdit({})}>+ Add Promotion</button>
+      <div className="hero blue">
+        <div>
+          <h1>Promotions</h1>
+          <span>Manage your promotions and their details.</span>
+        </div>
+        <div>
+          <button onClick={exportCsv}>Export</button>
+          <button className="add" onClick={() => setEdit({})}>+ Add Promotion</button>
+        </div>
       </div>
 
       {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
 
       <div className="p-panel">
-        <h1>Promotions</h1>
-        <p className="muted">Manage your promotions and their details.</p>
         <div className="row wrap">
           <input placeholder="Search anything..." style={{ width: 320 }} onChange={(e) => filter("q", e.target.value)} />
           <select onChange={(e) => filter("active", e.target.value)}>

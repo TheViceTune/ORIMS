@@ -34,6 +34,16 @@ const CSS = `
 .del .btns { display: flex; justify-content: center; gap: 24px; margin-top: 20px; }
 .del .btns button { padding: 12px 22px; font-weight: 600; border-radius: 8px; }
 .del .btns button.yes { background: #dc2626; border-color: #dc2626; color: #fff; }
+.hero { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 22px 24px; margin-bottom: 16px; border-radius: 16px; color: #fff; background: linear-gradient(135deg,#4f46e5,#7c3aed); box-shadow: 0 6px 16px rgba(30,41,59,.12); }
+.hero h1 { margin: 0 0 4px; }
+.hero div:last-child { display: flex; gap: 10px; }
+.hero button { width: auto; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 600; cursor: pointer; background: rgba(255,255,255,.18); color: #fff; }
+.hero button.add { background: #fff; color: #4f46e5; }
+.p-panel { background: #fff; border-radius: 16px; padding: 18px 20px; box-shadow: 0 2px 10px rgba(30,41,59,.07); }
+.p-table { width: 100%; }
+.p-table th { background: #eef2ff; color: #3730a3; }
+.p-table tbody tr:hover { background: #f5f3ff; }
+.stock { padding: 4px 12px; border-radius: 99px; font-weight: 700; }
 `;
 
 function ProductModal({ product, onClose, canEdit }) {
@@ -147,9 +157,15 @@ export default function Products() {
   return (
     <>
       <style>{CSS}</style>
-      <div className="p-actions">
-        <button onClick={exportCsv}>Export</button>
-        {canEdit && <button className="dark" onClick={() => setEditing({})}>+ Add Product</button>}
+      <div className="hero">
+        <div>
+          <h1>Products</h1>
+          <span>{money(total)} {q ? "matching" : "active"} products</span>
+        </div>
+        <div>
+          <button onClick={exportCsv}>Export</button>
+          {canEdit && <button className="add" onClick={() => setEditing({})}>+ Add Product</button>}
+        </div>
       </div>
 
       {editing && <ProductModal canEdit={canEdit} product={editing} onClose={() => setEditing(null)} />}
@@ -157,8 +173,6 @@ export default function Products() {
       {menu && <div className="menu-back" onClick={() => setMenu(null)} />}
 
       <div className="p-panel">
-        <h1>Products</h1>
-        <p className="muted">Manage your products and their details.</p>
         <div style={{ position: "relative", marginBottom: 16, maxWidth: 420 }}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2"
                style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}>
@@ -183,8 +197,9 @@ export default function Products() {
                 <td>{pid(r.product_id)}</td>
                 <td>{r.product_name}<div className="muted">{r.sku}</div></td>
                 <td>{[r.size, r.color].filter(Boolean).join(" / ")}</td>
-                <td>{money(r.price)}</td>
-                <td>{r.on_hand}</td>
+                <td><b>{money(r.price)}</b></td>
+                <td><span className="stock" style={r.on_hand <= 10 ? { background: "#ffe4e6", color: "#be123c" }
+                  : r.on_hand <= 30 ? { background: "#fef3c7", color: "#a16207" } : { background: "#dcfce7", color: "#15803d" }}>{r.on_hand}</span></td>
                 <td>{r.category && <span className="p-badge" style={{ background: color(r.category), color: ink(r.category) }}>{r.category}</span>}</td>
                 <td style={{ position: "relative" }}>
                   <button onClick={() => setMenu(r.product_id)}>⋯</button>
