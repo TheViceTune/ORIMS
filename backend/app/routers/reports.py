@@ -1,5 +1,5 @@
 from datetime import date
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from ..db import get_conn, rows, one, scalar
 from ..security import current_user, allow
 
@@ -112,3 +112,32 @@ def by_supplier(conn=Depends(get_conn), _=Depends(MGR)):
             WHERE po.supplier_id=su.supplier_id) AS units_received
         FROM suppliers su LEFT JOIN main m ON m.supplier_id=su.supplier_id LEFT JOIN sold ON sold.product_id=m.product_id
         GROUP BY su.supplier_id, su.supplier_name ORDER BY revenue DESC, su.supplier_id""")
+
+
+DIMS = {"month": "DATE_FORMAT(o.order_date, '%Y-%m')", "year": "YEAR(o.order_date)", "category": "p.category",
+        "product": "p.product_name", "status": "o.order_status", "payment": "o.payment_method", "source": "o.order_source"}
+MEASURES = {"revenue": "SUM(oi.quantity*oi.unit_price)", "units": "SUM(oi.quantity)", "orders": "COUNT(DISTINCT o.order_id)"}
+
+@router.get("/custom")
+def custom(group_by: str = "month", measure: str = "revenue", date_from: str | None = None, date_to: str | None = None,
+           product_id: int | None = None, status: str | None = None, conn=Depends(get_conn), _=Depends(MGR)):
+    """Read-only chart builder. Column expressions come only from the two dictionaries above; values are bound."""
+    if group_by not in DIMS or measure not in MEASURES:
+        raise HTTPException(422, "unknown group_by or measure")
+    where, p = [], {}
+    if date_from:
+        where.append("o.order_date >= :f"); p["f"] = date_from
+    elif not date_to:
+        where.append("o.order_date > (SELECT DATE_SUB(MAX(order_date), INTERVAL 12 MONTH) FROM orders)")
+    if date_to:
+        where.append("o.order_date <= :t"); p["t"] = date_to
+    if product_id:
+        where.append("p.product_id = :pid"); p["pid"] = product_id
+    if status:
+        where.append("o.order_status = :s"); p["s"] = status
+    elif group_by != "status":
+        where.append("o.order_status <> 'cancelled'")
+    order = "label" if group_by in ("month", "year") else "value DESC"
+    return rows(conn, f"""SELECT {DIMS[group_by]} AS label, {MEASURES[measure]} AS value
+        FROM order_items oi JOIN orders o ON o.order_id=oi.order_id JOIN products p ON p.product_id=oi.product_id
+        WHERE {" AND ".join(where) or "1=1"} GROUP BY label ORDER BY {order} LIMIT 120""", **p)
