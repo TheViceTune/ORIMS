@@ -10,9 +10,10 @@ import Orders from "./pages/Orders.jsx";
 import { Returns } from "./pages/Fulfilment.jsx";
 import Promotions from "./pages/Promotions.jsx";
 import Suppliers from "./pages/Suppliers.jsx";
+import Reports from "./pages/Reports.jsx";
 
 const PAGES = { "/": Dashboard, "/products": Products, "/customers": Customers, "/orders": Orders,
-  "/returns": Returns, "/suppliers": Suppliers, "/promotions": Promotions };
+  "/returns": Returns, "/suppliers": Suppliers, "/promotions": Promotions, "/reports": Reports };
 
 const SHOWN = SCREENS.filter((s) => PAGES[s.path]);
 
