@@ -95,6 +95,7 @@ def create_order(b: OrderIn, conn=Depends(get_conn), user=Depends(SALES)):
         gross = r["price"] * qty
         disc = _discount(conn, promo[pid], r["category"], r["price"], qty) if pid in promo else Decimal(0)
         unit = ((gross - disc) / qty).quantize(Q2, ROUND_HALF_UP)
+        disc = gross - unit * qty       # so that quantity x unit_price always equals what is charged
         total += gross - disc
         conn.execute(text("""INSERT INTO order_items(order_id,product_id,quantity,unit_price,discount_amount,promo_id)
             VALUES(:o,:p,:q,:u,:d,:pr)"""), {"o": oid, "p": pid, "q": qty, "u": unit, "d": disc, "pr": promo.get(pid)})
@@ -131,6 +132,8 @@ def transition(conn, order_id, new, user, ship=None):
     items = rows(conn, "SELECT product_id, quantity FROM order_items WHERE order_id=:o ORDER BY product_id", o=order_id)
     uid = user["user_id"]
     if new == "paid":
+        if user["role"] not in ("admin", "sales", "manager"):
+            raise HTTPException(403, "Only sales, managers and admins can mark an order as paid")
         conn.execute(text("UPDATE payments SET payment_status='paid', paid_at=NOW() WHERE order_id=:o"), {"o": order_id})
     elif new == "shipped":
         for it in items:        # commit the reservation: on_hand and reserved both drop
@@ -159,7 +162,7 @@ class StatusIn(BaseModel):
     status: str
     carrier: str | None = None
     tracking_number: str | None = None
-    shipping_fee: Decimal | None = None
+    shipping_fee: Decimal | None = Field(None, ge=0)
 
 class OrderPatch(BaseModel):
     status: str | None = None                  # moves the order along its lifecycle (same rules as PATCH /{id}/status)
@@ -204,18 +207,21 @@ def set_status(order_id: int, b: StatusIn, conn=Depends(get_conn), user=Depends(
 
 class PaymentIn(BaseModel):
     payment_method: str
-    payment_value: Decimal = Field(gt=0)
-    installments: int = Field(1, ge=1)
+    payment_value: Decimal = Field(ge=0)
+    installments: int | None = Field(1, ge=1)     # the form sends null when left blank
 
 @router.post("/{order_id}/payments", status_code=201)
 def add_payment(order_id: int, b: PaymentIn, conn=Depends(get_conn), user=Depends(SALES)):
     o = one(conn, "SELECT order_status FROM orders WHERE order_id=:o FOR UPDATE", o=order_id)
     if not o: raise HTTPException(404, "Order not found")
     if o["order_status"] not in ("created", "paid"): raise HTTPException(409, f"Cannot record payment on a '{o['order_status']}' order")
+    due = scalar(conn, "SELECT COALESCE(SUM(quantity*unit_price),0) FROM order_items WHERE order_id=:o", o=order_id)
+    if abs(b.payment_value - Decimal(str(due))) > Q2:
+        raise HTTPException(422, f"Payment must equal the order total ({due})")
     conn.execute(text("""INSERT INTO payments(order_id,payment_method,payment_value,installments,payment_status,paid_at)
         VALUES(:o,:m,:v,:i,'paid',NOW())
         ON DUPLICATE KEY UPDATE payment_method=:m, payment_value=:v, installments=:i, payment_status='paid', paid_at=NOW()"""),
-        {"o": order_id, "m": b.payment_method, "v": b.payment_value, "i": b.installments})
+        {"o": order_id, "m": b.payment_method, "v": b.payment_value, "i": b.installments or 1})
     audit(conn, user, "RECORD_PAYMENT", "payments", order_id, new=b.model_dump(mode="json"))
     if o["order_status"] == "created":
         transition(conn, order_id, "paid", user)
@@ -241,13 +247,18 @@ def register_return(order_id: int, b: ReturnIn, conn=Depends(get_conn), user=Dep
     o = one(conn, "SELECT order_status FROM orders WHERE order_id=:o FOR UPDATE", o=order_id)
     if not o: raise HTTPException(404, "Order not found")
     if o["order_status"] != "delivered": raise HTTPException(409, "Only delivered orders can be returned")
-    line = one(conn, "SELECT quantity, unit_price FROM order_items WHERE order_id=:o AND product_id=:p", o=order_id, p=b.product_id)
-    if not line: raise HTTPException(404, "That product is not on this order")
+    # a product can sit on several lines of an imported order, so add them up
+    line = one(conn, """SELECT SUM(quantity) AS quantity, SUM(quantity*unit_price) AS value FROM order_items
+                        WHERE order_id=:o AND product_id=:p""", o=order_id, p=b.product_id)
+    if line["quantity"] is None: raise HTTPException(404, "That product is not on this order")
     already = scalar(conn, """SELECT COALESCE(SUM(return_quantity),0) FROM returns
         WHERE order_id=:o AND product_id=:p AND COALESCE(return_status,'')<>'rejected'""", o=order_id, p=b.product_id)
     if b.quantity > line["quantity"] - already:
         raise HTTPException(409, f"Only {line['quantity'] - already} unit(s) of this line can still be returned")
-    refund = b.refund_amount if b.refund_amount is not None else Decimal(str(line["unit_price"])) * b.quantity
+    most = (Decimal(str(line["value"])) * b.quantity / Decimal(str(line["quantity"]))).quantize(Q2, ROUND_HALF_UP)
+    refund = b.refund_amount if b.refund_amount is not None else most
+    if refund > most:
+        raise HTTPException(422, f"Refund cannot be more than what was paid for these units ({most})")
     rid = next_id(conn, "returns", "RET-", 6)
     conn.execute(text("""INSERT INTO returns(return_id,order_id,product_id,return_date,return_reason,return_quantity,refund_amount,return_status,employee_id)
         VALUES(:id,:o,:p,CURDATE(),:r,:q,:a,'requested',:e)"""),

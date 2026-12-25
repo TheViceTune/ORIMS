@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
-from ..db import get_conn, rows, one, page, audit
+from ..db import get_conn, rows, one, page, audit, plain_id
 from ..security import current_user, allow
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
@@ -12,7 +12,7 @@ def stock(q: str | None = None, category: str | None = None, status: str | None 
           limit: int = Query(25, le=200), offset: int = 0, conn=Depends(get_conn), _=Depends(current_user)):
     """Stock by SKU. status: out | reorder | ok"""
     w, p = ["p.is_active=1"], {}
-    if q: w.append("(p.product_name LIKE :q OR p.sku LIKE :q OR CAST(p.product_id AS CHAR)=:qid)"); p.update(q=f"%{q}%", qid=q)
+    if q: w.append("(p.product_name LIKE :q OR p.sku LIKE :q OR CAST(p.product_id AS CHAR)=:qid)"); p.update(q=f"%{q}%", qid=plain_id(q, "P"))
     if category: w.append("p.category=:c"); p["c"] = category
     avail = "(s.on_hand - s.reserved)"
     if status == "out": w.append(f"{avail} <= 0")

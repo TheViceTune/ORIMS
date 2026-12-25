@@ -65,7 +65,9 @@ export default function Customers() {
   };
   const save = (e) => {
     e.preventDefault();
-    const body = Object.fromEntries([...new FormData(e.target)].filter(([, v]) => v !== ""));
+    // when editing, an emptied box must be sent as null, otherwise the old value silently stays
+    const body = Object.fromEntries([...new FormData(e.target)]
+      .filter(([, v]) => editing || v !== "").map(([k, v]) => [k, v === "" ? null : v]));
     run(() => (editing ? patch(`/customers/${editing}`, { ...body, version: form.version }) : post("/customers", body)));
   };
   const remove = () => run(() => patch(`/customers/${del.customer_id}/active?active=0`));
@@ -109,7 +111,7 @@ export default function Customers() {
       {form && (
         <Modal title={editing ? `Edit ${cid(editing)}` : "Add Customer"} onClose={() => setForm(null)}>
           <form className="m-form" onSubmit={save}>
-            {field("Name", "full_name", { required: !editing }, true)}
+            {field("Name", "full_name", { required: true }, true)}
             {field("Email", "email", { type: "email" }, true)}
             {field("Phone", "phone")}
             {field("ZIP", "zip", { type: "number", required: true })}

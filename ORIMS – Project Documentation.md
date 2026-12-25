@@ -45,6 +45,7 @@ The database and API run in Docker. The frontend runs locally with Node (`npm ru
 | `backend/app/ids.py` | Generator for text IDs such as `RET-000001` |
 | `backend/app/routers/` | One module per business area (Section 5) |
 | `backend/tests/` | Automated tests (Section 9) |
+| `MANUAL_CHECKLIST.md` | Checks to do by hand |
 | `frontend/src/` | `App.jsx` (routes), `perms.js` (menu visibility), `api.js` (HTTP client), `ui.jsx` (shared components), `pages/` (screens) |
 | `GUIDE.md`, `FRONTEND_GUIDE.md` | Original setup notes |
 
@@ -97,7 +98,7 @@ Most tables use auto-increment numbers. Returns and promotions keep text IDs fro
 
 ### 4.5 How the schema evolves
 
-The SQL in `db/init` runs only when the database is first created. Every later change goes into `scripts/migrate_v2.py` (idempotent), then is applied automatically when the API container starts (or with `docker compose exec api python /scripts/migrate_v2.py`). The API container then runs `seed_synthetic.py`. Resetting everything (`docker compose down -v`) deletes the database.
+The SQL in `db/init` runs only when the database is first created. Every later change goes into `scripts/migrate_v2.py` (idempotent), then is applied automatically when the API container starts (or with `docker compose exec api python /scripts/migrate_v2.py`). The API container then runs `create_routines.py` and `seed_synthetic.py`. Resetting everything (`docker compose down -v`) deletes the database.
 
 ## 5. Backend API
 
@@ -139,13 +140,14 @@ Four roles are in use. **Admin** can do everything. Rules are enforced in the AP
 | Create and edit products, categories, promotions; manage suppliers, contracts, supplier-product mapping, CSV imports | manager |
 | Create and edit customers, deactivate customers, create orders, record payments | sales, manager |
 | Change order status, ship, mark delivered | sales, warehouse, manager |
+| Mark an order as paid | sales, manager |
 | View payments | sales, manager |
 | View shipments | warehouse, sales, manager |
 | Register and view returns | warehouse, sales, manager |
 | Inspect or reject returns | warehouse, manager |
 | View suppliers; create, place, cancel and receive purchase orders; stock adjustments, movements, reorder settings | warehouse, manager (suppliers view: manager, warehouse) |
 | Reports (except dashboard), data explorer | manager |
-| Manage users, read audit log | admin only |
+| Manage users, read audit log (also through the data explorer) | admin only |
 
 An administrator cannot disable or demote their own account. Roles are changed through the API (`PATCH /users`), as the Users and Audit screen is not in the current menu.
 
@@ -167,7 +169,7 @@ Tests for these rules are in Section 9.
 ### 6.4 Order lifecycle and stock reservation
 
 1. **Create order.** Locks the products, checks the customer and product are active and enough stock is available (on-hand minus reserved), applies promotions server-side, stores lines, **reserves** stock, writes a ledger movement and a pending payment.
-2. **Pay.** Recording a full payment moves the order from created to paid.
+2. **Pay.** A payment must equal the order total. It moves the order from created to paid.
 3. **Ship.** Allowed only after payment. On-hand and reserved both decrease (a `sale` movement) and a shipment record is created.
 4. **Deliver.** Marks the shipment delivered.
 5. **Cancel.** Allowed from created or paid. Releases the reservation and cancels or refunds the payment.
@@ -178,11 +180,11 @@ Allowed transitions: created to paid or cancelled; paid to shipped or cancelled;
 
 ### 6.5 Promotions and pricing
 
-A promotion has a type (percentage or fixed), a value, a date range and an optional category. When an order line uses a promo, the API checks that it exists, is switched on, is inside its dates and matches the product category, then computes the discount (never more than the line total). Creating a promotion requires manager rights and a valid date range. A manager can switch a promotion off and on without changing its dates; an expired promotion needs a new end date to work again.
+A promotion has a type (percentage or fixed), a value, a date range and an optional category. When an order line uses a promo, the API checks that it exists, is switched on, is inside its dates and matches the product category, then computes the discount (never more than the line total). The discounted unit price is rounded first, so order and payment totals always match. A percentage entered through the API must be more than 1 and at most 100, because values up to 1 in the dataset are read as fractions. Creating a promotion requires manager rights and a valid date range. A manager can switch a promotion off and on without changing its dates; an expired promotion needs a new end date to work again.
 
 ### 6.6 Returns
 
-Only delivered orders can have returns. A return is limited to the units not already returned (rejected returns do not count). Warehouse staff then **inspect** it with a disposition: restock (stock increases and a movement is logged), damaged or discard (no stock change). The refund is recorded, the payment becomes refunded or partially refunded, and when all units are returned the order becomes returned. A request can also be rejected.
+Only delivered orders can have returns. A return is limited to the units not already returned (rejected returns do not count), and the refund cannot exceed what was paid for those units. Warehouse staff then **inspect** it with a disposition: restock (stock increases and a movement is logged), damaged or discard (no stock change). The refund is recorded, the payment becomes refunded or partially refunded, and when all units are returned the order becomes returned. A request can also be rejected.
 
 ### 6.7 Purchasing and receiving
 
@@ -215,7 +217,7 @@ Manager reports: monthly sales trend, top products, returns by reason, monthly i
 
 ### 6.12 Data explorer
 
-Managers can browse any table or view, search, sort and export to CSV. Table names are checked against the database catalogue, so only real tables are reachable, and password hashes are never shown.
+Managers can browse any table or view, search, sort and export to CSV. Table names are checked against the database catalogue, so only real tables are reachable, and password hashes are never shown. The `users` and `audit_log` tables are visible to admins only.
 
 ### 6.13 Data loading and migration
 
@@ -232,7 +234,7 @@ Standard master records are created and maintained through dedicated API endpoin
 | --- | --- | --- | --- | --- |
 | **Products** | `POST /products` | `PUT/PATCH /products/{id}` | Unique `sku`; size limited to `S`, `M`, `L`, `XL`; `cost` must be strictly below `price`; optimistic locking conflict check via `version` (HTTP 409 on mismatch, increments on save). | `manager` |
 | **Customers** | `POST /customers` | `PUT/PATCH /customers/{id}`, `PATCH /customers/{id}/active` | Requires name and ZIP; soft deactivation via `is_active`; optimistic locking conflict check via `version` (HTTP 409 on mismatch, increments on save). | `sales`, `manager` |
-| **Categories** | `POST /categories` | `PATCH/DELETE /categories/{id}` | Category `name` must be unique; deletion rejected if currently referenced by products or promotions. | `manager` |
+| **Categories** | `POST /categories` | `PATCH/DELETE /categories/{id}` | Category `name` must be unique; deletion rejected while products use it; renaming also updates its products and promotions. | `manager` |
 | **Promotions** | `POST /promotions` | `PUT /promotions/{id}`, `PATCH /promotions/{id}/active` | Text ID formatted via atomic `id_sequences` (`PROMO-0001`); type percentage or fixed; date range valid (end date not before start date); optional category binding. | `manager` |
 
 *(Note: Supplier records are similarly maintained under `/suppliers` by `manager` using optimistic locking on `version`, while Orders follow the transactional status workflow).*
@@ -247,9 +249,10 @@ Standard master records are created and maintained through dedicated API endpoin
 | Orders | `/orders` (`?view=ID` opens one) | sales, warehouse, manager | Create, pay, ship, deliver, cancel, register a return; customer and product details |
 | Returns | `/returns` | warehouse, sales, manager | Register, inspect, reject; order and product details |
 | Promotions | `/promotions` | manager | Add, edit, switch on or off |
+| Reports | `/reports` | manager | Charts and report tables |
 | Suppliers | `/suppliers` | manager, warehouse | Add, edit, delete and restore, products, contracts, CSV import |
 
-The pages for Categories, Payments, Shipments, Purchasing, Inventory, Reports, Data explorer, and Users and audit exist in the code and their API works, but they are not in the current menu.
+The pages for Categories, Payments, Shipments, Purchasing, Inventory, Data explorer, and Users and audit exist in the code and their API works, but they are not in the current menu.
 
 Shared pieces: `api.js` (adds the token, handles errors), `ui.jsx` (tables, pager, filters, generic form), `perms.js` (which roles see which screen). Hiding a button or menu item is only a convenience; the API enforces every rule.
 
@@ -263,21 +266,26 @@ Shared pieces: `api.js` (adds the token, handles errors), `ui.jsx` (tables, page
 6. `cd frontend`, `npm install`, `npm run dev`, then open `http://localhost:5173`.
 7. API documentation: `http://localhost:8000/docs`. Health check: `http://localhost:8000/health`.
 
-The API container runs `migrate_v2.py` and `seed_synthetic.py` on every start, so after pulling new code `docker compose up -d` is enough. To reset to the clean dataset, run `docker compose down -v` (erases the database), then repeat steps 3 to 5; wait until the API documentation page opens before step 4.
+The API container runs `migrate_v2.py`, `create_routines.py` and `seed_synthetic.py` on every start, so after pulling new code `docker compose up -d` is enough. To reset to the clean dataset, run `docker compose down -v` (erases the database), then repeat steps 3 to 5; wait until the API documentation page opens before step 4. Step 4 replaces the loaded tables, so do not re-run it on data you want to keep.
 
 ## 9. Testing
 
-Run with `docker compose exec api pytest -q` (needs the dataset loaded and the admin account). All 30 tests pass on a small made-up dataset.
+Run with `docker compose exec api pytest -q`. The tests create a separate `orims_test` database with made-up data each time, so they need no CSV files and do not touch real data. There are 184 tests; inside Docker 183 pass and 1 is skipped (it reads `docker-compose.yml`, which the container cannot see).
 
-- `test_api.py` (11 tests): authentication and roles, overselling is refused and rolled back, full order lifecycle with return, cancel releases stock, promotion applied on the server, partial and full PO receipt, price change audited by the trigger, supplier CSV import, data explorer safety.
-- `test_conflicts.py` (4 tests): stale product edit refused, stale supplier edit refused, two simultaneous edits (one wins), opposite-order PO receipts do not deadlock.
-- Concurrency test for simultaneous returns: it failed 8 of 8 times with the default isolation level and passes with `READ COMMITTED`. Keep it in the suite.
-- `test_crud.py` (4 tests): create and update flows, validation rules, and version conflict handling for the four maintained records (products, customers, categories, promotions).
-- `test_checklist.py` (4 tests): cancel and re-order rules, double cancel, two orders for the same stock, dashboard and customer and supplier totals.
-- `test_frontend_todo.py` (4 tests): dashboard fields, product search by category, inactive customer filter, promotion switch.
-- `test_screens.py` (2 tests): search by on-screen codes, demo suppliers.
+| File | Tests | Covers |
+| --- | --- | --- |
+| `test_api.py` | 11 | Authentication, overselling, order lifecycle, PO receipts, price audit, CSV import, data explorer |
+| `test_business_rules.py` | 40 | Payments, refunds, promotions, stock, input validation |
+| `test_permissions.py` | 108 | Role matrix checked against the API |
+| `test_propagation.py` | 6 | Renames show everywhere; old order prices do not change |
+| `test_conflicts.py` | 4 | Stale and simultaneous edits, deadlock-free receipts |
+| `test_concurrency.py` | 1 | Simultaneous returns |
+| `test_crud.py` | 4 | Create and update of products, customers, suppliers, orders |
+| `test_checklist.py` | 4 | Cancel and re-order, double cancel, same-stock orders, dashboard totals |
+| `test_frontend_todo.py` | 4 | Fields and filters the screens rely on |
+| `test_screens.py` | 2 | Search by on-screen codes, demo suppliers |
 
-Tests create real records in the database they run against. Do not run them on the database used for a demo.
+Manual checks are listed in `MANUAL_CHECKLIST.md`.
 
 ## 10. Security notes
 
@@ -293,7 +301,6 @@ Passwords are hashed with bcrypt. All database queries use bound parameters, and
 - `staff` remains in the role list for backward compatibility but has no permissions beyond viewing.
 - Port 3307 (database) and the default passwords are for development only.
 - The Orders screen has no form for editing order details, so that exists only in the API.
-- The Returns screen offers inspect and reject to sales users, but the API allows only warehouse and manager.
 - The top customers and supplier totals reports have no screen.
-- Eight pages are not in the menu (Section 7).
+- Seven pages are not in the menu (Section 7).
 

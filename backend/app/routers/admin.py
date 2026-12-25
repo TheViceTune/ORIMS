@@ -47,6 +47,7 @@ def search_audit(table_name: str | None = None, action: str | None = None, user_
 
 # ---------------- Data Explorer: browse any table/view, search, sort, export ----------------
 HIDDEN = {"password_hash"}
+ADMIN_TABLES = {"users", "audit_log"}
 EXPLORE = allow("manager")
 
 def _check_table(conn, name):
@@ -56,14 +57,16 @@ def _check_table(conn, name):
     return [c for c in cols if c["n"] not in HIDDEN]
 
 @data_router.get("/tables")
-def tables(conn=Depends(get_conn), _=Depends(EXPLORE)):
+def tables(conn=Depends(get_conn), user=Depends(EXPLORE)):
     out = []
     for t in rows(conn, "SELECT table_name AS name, table_type AS type FROM information_schema.tables WHERE table_schema=DATABASE() ORDER BY table_type, table_name"):
+        if t["name"] in ADMIN_TABLES and user["role"] != "admin": continue
         n = conn.execute(text(f"SELECT COUNT(*) FROM `{t['name']}`")).scalar()
         out.append({"name": t["name"], "kind": "view" if "VIEW" in t["type"] else "table", "rows": n})
     return out
 
-def _query(conn, name, q, order_by, desc):
+def _query(conn, user, name, q, order_by, desc):
+    if name in ADMIN_TABLES and user["role"] != "admin": raise HTTPException(403, "Insufficient permissions")
     cols = _check_table(conn, name)
     names = [c["n"] for c in cols]
     where, p = "", {}
@@ -74,16 +77,16 @@ def _query(conn, name, q, order_by, desc):
 
 @data_router.get("/{name}")
 def browse(name: str, q: str | None = None, order_by: str | None = None, desc: int = 0,
-           limit: int = Query(25, le=500), offset: int = 0, conn=Depends(get_conn), _=Depends(EXPLORE)):
-    names, frm, p = _query(conn, name, q, order_by, desc)
+           limit: int = Query(25, le=500), offset: int = 0, conn=Depends(get_conn), user=Depends(EXPLORE)):
+    names, frm, p = _query(conn, user, name, q, order_by, desc)
     total = conn.execute(text(f"SELECT COUNT(*) {frm.split(' ORDER BY')[0]}"), p).scalar()
     data = rows(conn, f"SELECT {', '.join(f'`{c}`' for c in names)} {frm} LIMIT :lim OFFSET :off", **p, lim=limit, off=offset)
     return {"columns": names, "rows": data, "total": total}
 
 @data_router.get("/{name}/csv")
 def export_csv(name: str, q: str | None = None, order_by: str | None = None, desc: int = 0,
-               limit: int = Query(50000, le=200000), conn=Depends(get_conn), _=Depends(EXPLORE)):
-    names, frm, p = _query(conn, name, q, order_by, desc)
+               limit: int = Query(50000, le=200000), conn=Depends(get_conn), user=Depends(EXPLORE)):
+    names, frm, p = _query(conn, user, name, q, order_by, desc)
     data = conn.execute(text(f"SELECT {', '.join(f'`{c}`' for c in names)} {frm} LIMIT :lim"), {**p, "lim": limit}).fetchall()
     buf = io.StringIO(); w = csv.writer(buf); w.writerow(names); w.writerows(data)
     return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})

@@ -83,6 +83,9 @@ def update_product(product_id: int, b: ProductPatch, conn=Depends(get_conn), use
     if not fields and new_on_hand is None: raise HTTPException(422, "Nothing to update")
     old = one(conn, "SELECT * FROM products WHERE product_id=:i", i=product_id)
     if not old: raise HTTPException(404, "Product not found")
+    if "price" in fields or "cogs" in fields:     # load_csv.py may have dropped the database CHECK
+        price, cogs = (fields[k] if fields.get(k) is not None else old[k] for k in ("price", "cogs"))
+        if cogs >= price: raise HTTPException(422, "cogs must be lower than price")
     sets = ", ".join([f"{k}=:{k}" for k in fields] + ["version = version + 1"])   # keys come from the Pydantic model, never from the client
     try:
         r = conn.execute(text(f"UPDATE products SET {sets} WHERE product_id=:_id AND (:ver IS NULL OR version=:ver)"),

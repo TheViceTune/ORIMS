@@ -43,6 +43,7 @@ def rename(cid: int, b: CatPatch, conn=Depends(get_conn), user=Depends(MGR)):
         raise HTTPException(409, "Another category already has that name")
     if name != old["name"]:
         conn.execute(text("UPDATE products SET category=:n, version=version+1 WHERE category=:o"), {"n": name, "o": old["name"]})
+        conn.execute(text("UPDATE promotions SET applicable_category=:n WHERE applicable_category=:o"), {"n": name, "o": old["name"]})
     audit(conn, user, "UPDATE_CATEGORY", "categories", cid, old=old, new={"name": name})
     return {"ok": True}
 

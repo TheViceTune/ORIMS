@@ -30,8 +30,9 @@ services:
       - ./backend/app:/app/app          # live reload while you code
       - ./backend/tests:/app/tests
       - ./scripts:/scripts
+      - ./db:/db                       # schema, used by pytest to build orims_test
       - ./data:/data                    # put your 14 CSVs here
-    command: sh -c "python /scripts/migrate_v2.py && python /scripts/seed_synthetic.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    command: sh -c "python /scripts/migrate_v2.py && python /scripts/create_routines.py && python /scripts/seed_synthetic.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
   # Optional extras (start with: docker compose --profile extras up -d)
   redis:

@@ -130,6 +130,7 @@ System actions are strictly authenticated and authorized by role:
 | **Manage Customers (Create, Edit, Deactivate)** | Yes | Yes | - | Yes |
 | **Create Orders & Record Payments** | Yes | Yes | - | Yes |
 | **Order Status Transitions (Ship, Mark Delivered)** | Yes | Yes | Yes | Yes |
+| **Mark an Order as Paid** | Yes | Yes | - | Yes |
 | **Log Return Requests** | Yes | Yes | Yes | Yes |
 | **Inspect / Reject Returns (Stock Restoring)** | Yes | Yes | Yes | - |
 | **Manage Suppliers, Contracts & CSV Imports** | Yes | Yes | View only | - |
@@ -163,14 +164,11 @@ System actions are strictly authenticated and authorized by role:
    ```
    *This starts MySQL (port `3307` host $\to$ `3306` container) and the FastAPI backend (port `8000`).*
 
-4. **Seed Database & Run Schema Migrations:**
+4. **Load the Dataset** (schema migrations, the trigger and the stored procedure run automatically when the API starts). Re-running this replaces the loaded tables:
    ```bash
    # Run validation pre-flight and import baseline CSV data
    docker compose exec api python /scripts/load_csv.py
 
-   # Apply schema updates, stored procedures, and triggers
-   docker compose exec api python /scripts/migrate_v2.py
-   docker compose exec api python /scripts/create_routines.py
    ```
 
 5. **Initialize Administrator Account:**
@@ -200,11 +198,16 @@ The backend includes a comprehensive automated test suite testing concurrency co
 docker compose exec api pytest -v
 ```
 
+Tests build their own database (`orims_test`) with made-up data, so no CSV files are needed and your real data is not touched. See `MANUAL_CHECKLIST.md` for the checks to do by hand.
+
 ### Test Suite Coverage
-- `test_api.py`: Covers authentication flows, RBAC permission checks, prevention of inventory overselling with rollback verification, complete order lifecycle, server-side promo calculations, partial/full PO receiving, trigger-based price change auditing, and safe CSV import parsing.
-- `test_conflicts.py`: Validates optimistic locking behavior (stale versions return HTTP `409 Conflict`), race-condition handling when multiple clients update simultaneously, and deadlock-free processing during reverse-order purchase receiving.
-- `test_crud.py`: Validates validation rules, constraints, and versioning for products, categories, customers, and promotions.
-- **Concurrency Return Tests:** Validates that simultaneous return submissions under `READ COMMITTED` isolation do not double-process refund balances.
+- `test_api.py`: authentication, overselling, order lifecycle, promotions, PO receiving, price audit, CSV import.
+- `test_business_rules.py`: payment and refund limits, promotion values, stock and input validation.
+- `test_permissions.py`: the role matrix in section 6, checked against the API.
+- `test_propagation.py`: renamed records show everywhere, and old order prices do not change.
+- `test_conflicts.py`, `test_concurrency.py`: stale or simultaneous edits and returns, deadlock-free receiving.
+- `test_crud.py`: create and update of products, customers, suppliers and orders.
+- `test_checklist.py`, `test_frontend_todo.py`, `test_screens.py`: cancel and re-order rules, dashboard and screen behaviour.
 
 ---
 

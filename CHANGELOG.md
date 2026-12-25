@@ -50,10 +50,38 @@
 - [x] Added notes on the new APIs and screens (`ORIMS – Project Documentation.md`)
 - [x] Documentation updated section by section to match the merged system
 
+## Part 3. Testing and bug fixes (`integration` branch)
+
+**Money and stock rules**
+- [x] A payment must equal the order total (`orders.py`: `add_payment`)
+- [x] A refund cannot exceed what was paid; returns count every line of the same product (`orders.py`: `register_return`)
+- [x] Order total and payment total no longer differ by rounding (`orders.py`: `create_order`)
+- [x] Percentage promotions must be more than 1 and at most 100, on create and edit (`promotions.py`)
+- [x] Price stays above cost even if the database check was dropped during loading (`products.py`)
+
+**Access control**
+- [x] Only sales, managers and admins can mark an order as paid (`orders.py`)
+- [x] Users and audit tables in the data explorer are admin only (`admin.py`)
+
+**Data entry**
+- [x] Renaming a category also updates its promotions (`categories.py`)
+- [x] Emptied optional boxes are saved when editing customers and products (`Customers.jsx`, `Products.jsx`)
+- [x] Blank names and required fields are refused; blank optional numbers use defaults (`customers.py`, `suppliers.py`)
+- [x] Negative shipping fee refused; inventory search accepts `P0001`; missing customer returns 404
+
+**Setup**
+- [x] Trigger and stored procedure are created when the API starts (`docker-compose.yml`)
+- [x] Database health check waits for network connections (`docker-compose.yml`)
+
+**Tests**
+- [x] Tests build their own `orims_test` database (`conftest.py`)
+- [x] New tests: `test_business_rules.py`, `test_permissions.py`, `test_propagation.py`
+- [x] Manual checklist added (`MANUAL_CHECKLIST.md`)
+
 ## Still open
 - [ ] Decide whether to bring back the eight hidden screens
 - [ ] Show the customer and supplier totals reports on a screen
 - [x] Dashboard checked with the real CSV data
-- [ ] Check the other screens with the real data (automated tests use small made-up data)
-- [ ] Hide inspect and reject from sales users on the Returns screen (`Fulfilment.jsx`)
+- [x] Check the screens with the real data (manual checklist passed)
+- [x] Hide inspect and reject from sales users on the Returns screen (`Fulfilment.jsx`)
 - [ ] Confirm whether the instructor requires order creation as a stored procedure (it is a transaction in Python)

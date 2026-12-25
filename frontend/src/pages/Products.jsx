@@ -51,10 +51,13 @@ function ProductModal({ product, onClose, canEdit }) {
 
   const save = async (e) => {
     e.preventDefault();
-    const body = Object.fromEntries([...new FormData(e.target)].filter(([, v]) => v !== ""));
+    // when editing, an emptied optional box must be sent as null, otherwise the old value silently stays
+    const optional = ["category", "size", "color"];
+    const body = Object.fromEntries([...new FormData(e.target)]
+      .filter(([k, v]) => v !== "" || (p && optional.includes(k))).map(([k, v]) => [k, v === "" ? null : v]));
     try {
       if (p) {
-        if (Number(body.on_hand) === p.on_hand) delete body.on_hand;
+        if (body.on_hand !== undefined && Number(body.on_hand) === p.on_hand) delete body.on_hand;
         await patch(`/products/${p.product_id}`, { ...body, version: p.version });
       } else {
         await post("/products", body);

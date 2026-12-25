@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import { hasRole } from "../perms.js";
 import { get, post } from "../api.js";
 import { Table, Pager, Filters, Form, Msg, useMsg, useList, Tag, money } from "../ui.jsx";
 
@@ -66,6 +68,8 @@ const CSS = `
 `;
 
 export function Returns() {
+  const { user } = useOutletContext();
+  const canInspect = hasRole(user, "warehouse", "manager");
   const [f, setF] = useState({});
   const list = useList("/returns", f);
   const [m, ok, fail] = useMsg();
@@ -164,7 +168,7 @@ export function Returns() {
                   {menu === r.return_id && (
                     <div className="menu">
                       <button onClick={() => showOrder(r.order_id)}>View order</button>
-                      {r.return_status === "requested" && (<>
+                      {canInspect && r.return_status === "requested" && (<>
                         <button onClick={() => inspect(r, "restock")}>Restock</button>
                         <button onClick={() => inspect(r, "damaged")}>Damaged</button>
                         <button onClick={() => inspect(r, "discard")}>Discard</button>

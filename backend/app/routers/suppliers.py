@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from ..db import get_conn, rows, one, audit
@@ -31,6 +31,11 @@ class SupIn(BaseModel):
     address: str | None = None
     lead_time_days: int = Field(7, ge=0)
 
+    @field_validator("lead_time_days", mode="before")
+    @classmethod
+    def blank_means_default(cls, v):              # the form sends null when left blank
+        return 7 if v is None else v
+
 @router.post("/suppliers", status_code=201)
 def create_supplier(b: SupIn, conn=Depends(get_conn), user=Depends(MGR)):
     r = conn.execute(text("""INSERT INTO suppliers(supplier_name,phone,email,address,lead_time_days)
@@ -53,6 +58,8 @@ def update_supplier(sid: int, b: SupPatch, conn=Depends(get_conn), user=Depends(
     f = b.model_dump(exclude_unset=True)
     ver = f.pop("version", None)
     if not f: raise HTTPException(422, "Nothing to update")
+    for k in ("supplier_name", "lead_time_days", "is_active"):
+        if k in f and (f[k] is None or not str(f[k]).strip()): raise HTTPException(422, f"{k} cannot be empty")
     if not one(conn, "SELECT 1 AS x FROM suppliers WHERE supplier_id=:i", i=sid): raise HTTPException(404, "Supplier not found")
     r = conn.execute(text(f"UPDATE suppliers SET {', '.join(f'{k}=:{k}' for k in f)}, version = version + 1 WHERE supplier_id=:_id AND (:ver IS NULL OR version=:ver)"),
                      {**f, "_id": sid, "ver": ver})
@@ -111,6 +118,11 @@ class MapIn(BaseModel):
     lead_time_days: int = Field(7, ge=0)
     minimum_order_qty: int = Field(1, gt=0)
     is_preferred: int = Field(0, ge=0, le=1)
+
+    @field_validator("lead_time_days", "minimum_order_qty", mode="before")
+    @classmethod
+    def blank_means_default(cls, v, info):        # the form sends null when left blank
+        return cls.model_fields[info.field_name].default if v is None else v
 
 @router.post("/suppliers/{sid}/products", status_code=201)
 def map_product(sid: int, b: MapIn, conn=Depends(get_conn), user=Depends(MGR)):

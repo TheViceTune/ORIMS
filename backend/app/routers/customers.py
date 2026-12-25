@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from ..db import get_conn, rows, one, page, audit, plain_id
@@ -41,6 +41,12 @@ class CustIn(BaseModel):
     age_group: str | None = None
     acquisition_channel: str | None = None
 
+    @field_validator("full_name")
+    @classmethod
+    def not_blank(cls, v):
+        if not v.strip(): raise ValueError("name cannot be blank")
+        return v.strip()
+
 @router.post("/customers", status_code=201)
 def create_customer(b: CustIn, conn=Depends(get_conn), user=Depends(SALES)):
     try:
@@ -68,7 +74,8 @@ def update_customer(cid: int, b: CustPatch, conn=Depends(get_conn), user=Depends
     f = b.model_dump(exclude_unset=True)
     ver = f.pop("version", None)
     if not f: raise HTTPException(422, "Nothing to update")
-    if "zip" in f and f["zip"] is None: raise HTTPException(422, "zip cannot be empty")
+    for k in ("zip", "full_name", "is_active"):
+        if k in f and (f[k] is None or not str(f[k]).strip()): raise HTTPException(422, f"{k} cannot be empty")
     old = one(conn, "SELECT * FROM customers WHERE customer_id=:i", i=cid)
     if not old: raise HTTPException(404, "Customer not found")
     sets = ", ".join([f"{k}=:{k}" for k in f] + ["version = version + 1"])      # keys come from the Pydantic model
@@ -84,6 +91,7 @@ def update_customer(cid: int, b: CustPatch, conn=Depends(get_conn), user=Depends
 
 @router.patch("/customers/{cid}/active")
 def set_active(cid: int, active: int, conn=Depends(get_conn), user=Depends(SALES)):
+    if not one(conn, "SELECT 1 AS x FROM customers WHERE customer_id=:i", i=cid): raise HTTPException(404, "Customer not found")
     conn.execute(text("UPDATE customers SET is_active=:a WHERE customer_id=:i"), {"a": 1 if active else 0, "i": cid})
     audit(conn, user, "SET_ACTIVE", "customers", cid, new={"is_active": active})
     return {"ok": True}

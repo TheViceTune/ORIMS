@@ -7,7 +7,7 @@ docker compose exec api python /scripts/create_routines.py     # trigger + store
 docker compose exec api python /scripts/migrate_v2.py          # NEW: adds the tables/columns the proposal needs (safe to repeat)
 docker compose exec api python /scripts/load_csv.py            # skip if your data is already loaded
 docker compose exec api python /scripts/create_admin.py admin admin123
-docker compose exec api pytest -q                              # optional: 11 tests, should all pass
+docker compose exec api pytest -q                              # optional: uses its own test database
 ```
 `migrate_v2.py` works on your existing database: it keeps your loaded data. It adds categories, customer/supplier details,
 payment/shipment/return status columns, supplier contracts, supplier-product mapping, order status history, monthly inventory snapshots
