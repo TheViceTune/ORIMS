@@ -226,7 +226,7 @@ Tests build their own database (`orims_test`) with made-up data, so no CSV files
 | --- | --- | --- |
 | **Truong Hoang Bach** | V202300999 | **Relational Database Design & Engineering:** ER diagramming, relational normalization, schema implementation, domain constraints, stored procedures (`sp_receive_po`), triggers (`trg_products_price_audit`), analytical SQL views, and migration scripts. |
 | **Tran Minh Khang** | V202301067 | **Backend & Systems Development:** FastAPI architecture, per-request transactional lifecycle, REST routing, business rule implementations, RBAC authorization, pessimistic and optimistic concurrency control, and automated pytest suites. |
-| **Tran Binh Minh** | V202301065 | **Frontend & User Experience:** React single-page application design, Vite tooling, UI component library (`ui.jsx`), dynamic role-aware navigation, interactive operational forms, and API integration (`api.js`). |
+| **Tran Binh Minh** | V202301069 | **Frontend & User Experience:** React single-page application design, Vite tooling, UI component library (`ui.jsx`), dynamic role-aware navigation, interactive operational forms, and API integration (`api.js`). |
 
 ---
 
