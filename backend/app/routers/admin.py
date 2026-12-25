@@ -3,6 +3,7 @@ import csv, io
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import text
+from ..config import settings
 from ..db import get_conn, rows, page, audit
 from ..security import allow, hash_password
 
@@ -30,7 +31,8 @@ def patch_user(uid: int, b: UserPatch, conn=Depends(get_conn), user=Depends(ADMI
         if len(f["password"]) < 6: raise HTTPException(422, "Password must have at least 6 characters")
         f["password_hash"] = hash_password(f.pop("password"))
     if not f: raise HTTPException(422, "Nothing to update")
-    r = conn.execute(text(f"UPDATE users SET {', '.join(f'{k}=:{k}' for k in f)} WHERE user_id=:_id"), {**f, "_id": uid})
+    sets = ", ".join(f"{k}=AES_ENCRYPT(:{k}, :_key)" if k == "password_hash" else f"{k}=:{k}" for k in f)
+    r = conn.execute(text(f"UPDATE users SET {sets} WHERE user_id=:_id"), {**f, "_id": uid, "_key": settings.db_encryption_key})
     if r.rowcount == 0: raise HTTPException(404, "User not found")
     audit(conn, user, "UPDATE_USER", "users", uid, new={k: v for k, v in f.items() if k != "password_hash"})
     return {"ok": True}

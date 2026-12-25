@@ -15,6 +15,11 @@ def main():
         # ---- users / roles
         add("users", "is_active", "TINYINT NOT NULL DEFAULT 1")
         c.exec_driver_sql("ALTER TABLE users MODIFY role ENUM('admin','manager','warehouse','sales','staff') NOT NULL DEFAULT 'sales'")
+        # passwords: the bcrypt hash is stored encrypted with MySQL AES_ENCRYPT (existing rows are converted once)
+        if one("SELECT data_type FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='users' AND column_name='password_hash'") == "varchar":
+            c.exec_driver_sql("ALTER TABLE users MODIFY password_hash VARBINARY(255) NOT NULL")
+        c.execute(text("UPDATE users SET password_hash = AES_ENCRYPT(password_hash, :k) WHERE LEFT(password_hash, 2) = '$2'"),
+                  {"k": os.environ.get("DB_ENCRYPTION_KEY", "dev-encryption-key")})
         # ---- products
         add("products", "is_active", "TINYINT NOT NULL DEFAULT 1")
         add("products", "version", "INT NOT NULL DEFAULT 1")      # optimistic locking

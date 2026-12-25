@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from ..db import get_conn, rows, one, page, audit, plain_id
 from ..security import current_user, allow
 
@@ -44,13 +45,11 @@ class Adjust(BaseModel):
 @router.post("/adjustments", status_code=201)
 def adjust(b: Adjust, conn=Depends(get_conn), user=Depends(WH)):
     if b.qty_change == 0: raise HTTPException(422, "qty_change cannot be 0")
-    row = one(conn, "SELECT on_hand, reserved FROM product_stock WHERE product_id=:p FOR UPDATE", p=b.product_id)
-    if not row: raise HTTPException(404, "Product not found")
-    if row["on_hand"] + b.qty_change < row["reserved"]:
-        raise HTTPException(409, "Adjustment would drop stock below the reserved quantity")
-    conn.execute(text("UPDATE product_stock SET on_hand = on_hand + :d WHERE product_id=:p"), {"d": b.qty_change, "p": b.product_id})
-    conn.execute(text("""INSERT INTO inventory_movements(product_id,movement_type,qty_change,ref_type,created_by)
-        VALUES(:p,'adjustment',:d,'manual',:u)"""), {"p": b.product_id, "d": b.qty_change, "u": user["user_id"]})
+    try:
+        conn.execute(text("CALL sp_adjust_stock(:p,:d,:u)"), {"p": b.product_id, "d": b.qty_change, "u": user["user_id"]})
+    except DBAPIError as e:
+        msg = str(e.orig.args[1])
+        raise HTTPException(404 if msg == "Product not found" else 409, msg)
     audit(conn, user, "ADJUST_STOCK", "product_stock", b.product_id, new={"qty_change": b.qty_change, "reason": b.reason})
     return {"ok": True}
 

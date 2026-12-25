@@ -23,6 +23,9 @@ services:
     environment:
       DATABASE_URL: mysql+pymysql://orims:orims_pw@db:3306/orims
       JWT_SECRET: change-me-in-real-life
+      DB_ENCRYPTION_KEY: change-me-too                       # AES key for stored password hashes
+      SECURITY_ADMIN_URL: mysql+pymysql://root:root_pw@db:3306/orims    # only for scripts/setup_security.py
+      APP_DATABASE_URL: mysql+pymysql://orims_app:app_pw@db:3306/orims  # least-privilege account the API runs as
     depends_on:
       db: { condition: service_healthy }
     ports: ["8000:8000"]
@@ -32,7 +35,7 @@ services:
       - ./scripts:/scripts
       - ./db:/db                       # schema, used by pytest to build orims_test
       - ./data:/data                    # put your 14 CSVs here
-    command: sh -c "python /scripts/migrate_v2.py && python /scripts/create_routines.py && python /scripts/seed_synthetic.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    command: sh -c "python /scripts/migrate_v2.py && python /scripts/create_routines.py && python /scripts/seed_synthetic.py && python /scripts/setup_security.py && DATABASE_URL=$$APP_DATABASE_URL exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
   # Optional extras (start with: docker compose --profile extras up -d)
   redis:

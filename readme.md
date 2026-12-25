@@ -190,6 +190,15 @@ System actions are strictly authenticated and authorized by role:
 
 ---
 
+## Database security and statistics
+
+- **MySQL accounts** (`scripts/setup_security.py`, run when the API starts): `orims_app` (used by the API), `orims_admin`, `orims_manager`, `orims_warehouse`, `orims_sales`, each through a role with least-privilege grants. Demo passwords are `<name>_pw`. Example: `docker compose exec db mysql -uorims_sales -psales_pw orims`
+- **Passwords:** bcrypt hash, stored encrypted with MySQL `AES_ENCRYPT` (`DB_ENCRYPTION_KEY`). Changing the key locks existing users out until `create_admin.py` resets them.
+- **Stored procedures:** `sp_receive_po`, `sp_adjust_stock`
+- **Window functions:** views `v_sales_daily`, `v_sales_monthly`, `v_sales_annual`, shown on the Reports page
+
+---
+
 ## 8. Verification & Automated Testing
 
 The backend includes a comprehensive automated test suite testing concurrency control, transaction isolation, security barriers, and business constraints:

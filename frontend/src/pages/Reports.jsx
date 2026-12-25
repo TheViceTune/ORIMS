@@ -47,6 +47,35 @@ function Pie({ data }) {
   );
 }
 
+function Periods() {
+  const [period, setPeriod] = useState("month");
+  const url = `/reports/periods?period=${period}`;
+  const [rows, , err] = useGet(url, [url]);
+  return (
+    <div className="p-panel" style={{ marginBottom: 16 }}>
+      <div className="row wrap">
+        <b>Sales statistics</b>
+        <select value={period} onChange={(e) => setPeriod(e.target.value)}>
+          <option value="day">Daily</option><option value="month">Monthly</option><option value="year">Annual</option>
+        </select>
+      </div>
+      {err ? <Msg m={{ text: err.message, error: true }} /> : (
+        <table className="p-table">
+          <thead><tr><th>Period</th><th>Orders</th><th>Units</th><th>Revenue</th><th>Running total</th><th>Change %</th><th>Moving average</th></tr></thead>
+          <tbody>
+            {(rows || []).map((d) => (
+              <tr key={d.period}>
+                <td>{d.period}</td><td>{money(d.orders)}</td><td>{money(d.units)}</td><td>{money(d.revenue)}</td>
+                <td>{money(d.running_revenue)}</td><td>{money(d.change_pct)}</td><td>{money(d.moving_avg)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 export default function Reports() {
   const [type, setType] = useState("bar");
   const [f, setF] = useState({ group_by: "month", measure: "revenue" });
@@ -75,6 +104,7 @@ export default function Reports() {
         <div><h1>Reports</h1><span>Choose your data and turn it into a chart.</span></div>
         <div><button className="add" onClick={exportCsv}>Export</button></div>
       </div>
+      <Periods />
       <div className="p-panel">
         <div className="row wrap" style={{ marginBottom: 20 }}>
           <label className="muted">Show <select value={f.measure} onChange={(e) => set("measure", e.target.value)}>{options(["revenue", "units", "orders"])}</select></label>

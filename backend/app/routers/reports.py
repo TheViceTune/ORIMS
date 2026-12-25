@@ -141,3 +141,11 @@ def custom(group_by: str = "month", measure: str = "revenue", date_from: str | N
     return rows(conn, f"""SELECT {DIMS[group_by]} AS label, {MEASURES[measure]} AS value
         FROM order_items oi JOIN orders o ON o.order_id=oi.order_id JOIN products p ON p.product_id=oi.product_id
         WHERE {" AND ".join(where) or "1=1"} GROUP BY label ORDER BY {order} LIMIT 120""", **p)
+
+PERIODS = {"day": "v_sales_daily", "month": "v_sales_monthly", "year": "v_sales_annual"}
+
+@router.get("/periods")
+def periods(period: str = "month", limit: int = Query(12, ge=1, le=400), conn=Depends(get_conn), _=Depends(MGR)):
+    """Daily, monthly or annual statistics from the window-function views, newest first."""
+    if period not in PERIODS: raise HTTPException(422, "period must be day, month or year")
+    return rows(conn, f"SELECT * FROM {PERIODS[period]} ORDER BY period DESC LIMIT :l", l=limit)
