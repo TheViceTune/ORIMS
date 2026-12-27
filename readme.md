@@ -45,7 +45,7 @@ The platform guarantees data integrity through transactional stock reservations,
 
 ## 4. Tech Stack
 
-- **Relational Database:** MySQL 8.0 (Normalized schema, foreign keys, check constraints, stored procedure `sp_receive_po`, trigger `trg_products_price_audit`, analytical views)
+- **Relational Database:** MySQL 8.0 (Normalized schema, foreign keys, check constraints, stored procedures `sp_receive_po` and `sp_adjust_stock`, trigger `trg_products_price_audit`, analytical views)
 - **Backend API:** Python 3.12, FastAPI, SQLAlchemy (Core / raw SQL execution), PyMySQL, Pydantic (validation and serialization)
 - **Frontend SPA:** React 18, React Router 6, Vite 5, Tailwind CSS
 - **Testing Suite:** Pytest (integration tests covering concurrency, transactional rollbacks, and role boundaries)
@@ -106,16 +106,21 @@ The platform guarantees data integrity through transactional stock reservations,
 | `users` | `user_id` | System user accounts, role definitions (`admin`, `manager`, `warehouse`, `sales`), and bcrypt hashes. |
 | `audit_log` | `audit_id` | System-wide audit log storing user, action, target entity, record ID, and JSON delta payloads. |
 | `id_sequences` | `name` | Atomic sequence counters for text IDs (`return`, `promotion`). |
+| `reviews` | `review_id` | Customer product reviews, with ratings from 1 to 5. |
+| `sales` | `sale_date` | Daily sales aggregates from the dataset. |
+| `web_traffic` | None | Web traffic data, created from its CSV by `load_csv.py`. |
 
 ### 5.3 Stored Routines, Triggers, and Views
 
 - **Trigger (`trg_products_price_audit`):** Automatically executes after any product update. If `price` or `cost` is modified, it logs an `UPDATE_PRICE` entry to `audit_log` with the initiating user captured via `@app_user_id`.
 - **Stored Procedure (`sp_receive_po(po_id, user_id)`):** Atomically receives all remaining outstanding items of an `ordered` PO in a single transaction, incrementing on-hand stock, generating movement ledger rows, and updating status flags.
+- **Stored Procedure (`sp_adjust_stock(product_id, delta, user_id)`):** Adjusts stock, rejects a result below the reserved quantity, and logs the movement.
 - **Analytical Views:**
   - `v_low_stock`: Lists products where available stock (`on_hand - reserved`) is at or below the reorder point.
   - `v_inventory_value`: Aggregates total units and cost-basis inventory valuation grouped by product category.
   - `v_demand_90d`: Calculates trailing 90-day demand up to the latest dataset activity date.
   - `v_days_of_supply`: Estimates real-time days of supply and sell-through rates per SKU.
+  - `v_sales_daily`, `v_sales_monthly`, `v_sales_annual`: Orders, units and revenue per period, with running totals, change and moving averages.
 
 ---
 
@@ -151,12 +156,12 @@ System actions are strictly authenticated and authorized by role:
 
 1. **Clone the repository:**
    ```bash
-   git clone <repository-url>
-   cd orims
+   git clone https://github.com/TheViceTune/ORIMS.git
+   cd ORIMS
    ```
 
 2. **Add Seed Data:**
-   Place the required e-commerce dataset CSV files into the `data/` directory located in the project root.
+   Download the [dataset](https://drive.google.com/file/d/179D0WbLcXvNC2aXg9mA0YtRRgGz5bYsm/view?usp=drive_link) and copy these CSV files into the `data/` directory in the project root: `geography`, `products`, `customers`, `promotions`, `orders`, `order_items`, `payments`, `shipments`, `returns`, `reviews`, `sales`, `inventory` and `web_traffic`.
 
 3. **Start Core Services via Docker:**
    ```bash
@@ -215,6 +220,7 @@ Tests build their own database (`orims_test`) with made-up data, so no CSV files
 - `test_permissions.py`: the role matrix in section 6, checked against the API.
 - `test_propagation.py`: renamed records show everywhere, and old order prices do not change.
 - `test_conflicts.py`, `test_concurrency.py`: stale or simultaneous edits and returns, deadlock-free receiving.
+- `test_requirements.py`: refused database actions, encrypted passwords, the stock procedure and period reports.
 - `test_crud.py`: create and update of products, customers, suppliers and orders.
 - `test_checklist.py`, `test_frontend_todo.py`, `test_screens.py`: cancel and re-order rules, dashboard and screen behaviour.
 
