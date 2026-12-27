@@ -255,7 +255,11 @@ def register_return(order_id: int, b: ReturnIn, conn=Depends(get_conn), user=Dep
         WHERE order_id=:o AND product_id=:p AND COALESCE(return_status,'')<>'rejected'""", o=order_id, p=b.product_id)
     if b.quantity > line["quantity"] - already:
         raise HTTPException(409, f"Only {line['quantity'] - already} unit(s) of this line can still be returned")
-    most = (Decimal(str(line["value"])) * b.quantity / Decimal(str(line["quantity"]))).quantize(Q2, ROUND_HALF_UP)
+    # imported orders store unit_price BEFORE discount: scale the line down to what was actually paid
+    gross = scalar(conn, "SELECT SUM(quantity*unit_price) FROM order_items WHERE order_id=:o", o=order_id)
+    paid = scalar(conn, "SELECT payment_value FROM payments WHERE order_id=:o", o=order_id)
+    ratio = min(Decimal(1), Decimal(str(paid)) / Decimal(str(gross))) if paid is not None and gross else Decimal(1)
+    most = (Decimal(str(line["value"])) * ratio * b.quantity / Decimal(str(line["quantity"]))).quantize(Q2, ROUND_HALF_UP)
     refund = b.refund_amount if b.refund_amount is not None else most
     if refund > most:
         raise HTTPException(422, f"Refund cannot be more than what was paid for these units ({most})")

@@ -7,13 +7,20 @@ import Dashboard from "./pages/Dashboard.jsx";
 import Products from "./pages/Products.jsx";
 import Customers from "./pages/Customers.jsx";
 import Orders from "./pages/Orders.jsx";
-import { Returns } from "./pages/Fulfilment.jsx";
+import { Returns, Payments, Shipments } from "./pages/Fulfilment.jsx";
+import Categories from "./pages/Categories.jsx";
+import Purchasing from "./pages/Purchasing.jsx";
+import Inventory from "./pages/Inventory.jsx";
+import DataExplorer from "./pages/DataExplorer.jsx";
+import Admin from "./pages/Admin.jsx";
 import Promotions from "./pages/Promotions.jsx";
 import Suppliers from "./pages/Suppliers.jsx";
 import Reports from "./pages/Reports.jsx";
 
 const PAGES = { "/": Dashboard, "/products": Products, "/customers": Customers, "/orders": Orders,
-  "/returns": Returns, "/suppliers": Suppliers, "/promotions": Promotions, "/reports": Reports };
+  "/returns": Returns, "/suppliers": Suppliers, "/promotions": Promotions, "/reports": Reports,
+  "/categories": Categories, "/payments": Payments, "/shipments": Shipments, "/purchasing": Purchasing,
+  "/inventory": Inventory, "/data": DataExplorer, "/admin": Admin };
 
 const SHOWN = SCREENS.filter((s) => PAGES[s.path]);
 
