@@ -7,7 +7,7 @@ export default function Categories() {
   const [m, ok, fail] = useMsg();
   const [edit, setEdit] = useState(null);
   const save = async (v) => {
-    try { edit.category_id ? await patch(`/categories/${edit.category_id}`, v) : await post("/categories", v); ok("Saved"); setEdit(null); reload(); }
+    try { edit?.category_id ? await patch(`/categories/${edit.category_id}`, v) : await post("/categories", v); ok("Saved"); setEdit(null); reload(); }
     catch (e) { fail(e); }
   };
   const remove = async (c) => { if (!window.confirm(`Delete category "${c.name}"?`)) return; try { await del(`/categories/${c.category_id}`); ok("Deleted"); reload(); } catch (e) { fail(e); } };

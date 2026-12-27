@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import IntegrityError, DBAPIError
 from ..db import get_conn, rows, one, audit
 from ..security import current_user, allow
 
@@ -39,7 +39,7 @@ def rename(cid: int, b: CatPatch, conn=Depends(get_conn), user=Depends(MGR)):
     try:
         conn.execute(text("UPDATE categories SET name=:n, description=COALESCE(:d, description) WHERE category_id=:i"),
                      {"n": name, "d": b.description, "i": cid})
-    except DBAPIError:
+    except IntegrityError:
         raise HTTPException(409, "Another category already has that name")
     if name != old["name"]:
         conn.execute(text("UPDATE products SET category=:n, version=version+1 WHERE category=:o"), {"n": name, "o": old["name"]})
