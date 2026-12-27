@@ -35,6 +35,7 @@ services:
       - ./scripts:/scripts
       - ./db:/db                       # schema, used by pytest to build orims_test
       - ./data:/data                    # put your 14 CSVs here
+      - ./docker-compose.yml:/docker-compose.yml:ro
     command: sh -c "python /scripts/migrate_v2.py && python /scripts/create_routines.py && python /scripts/seed_synthetic.py && python /scripts/setup_security.py && DATABASE_URL=$$APP_DATABASE_URL exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
   # Optional extras (start with: docker compose --profile extras up -d)
